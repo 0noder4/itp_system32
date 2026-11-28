@@ -39,7 +39,7 @@ Automatyczny system kopii zapasowych dla bazy MySQL, plików wgranych przez uży
    - Po udanym lokalnym backupie DB lub `mediafiles` (oraz o `03:05` po eksporcie `.xlsx` + mapek PNG), gdy `GDRIVE_SYNC_ENABLED=true`, skrypt `sync_gdrive.sh` synchronizuje dane na Dysk współdzielony Google (`itp-backups`) kontem usługi (`GDRIVE_SERVICE_ACCOUNT_FILE`):
      - `baza-sql/` — zrzuty `.sql.gz`,
      - `excele-ratunkowe/` — historia 7 dni + zawsze aktualny folder `najnowsze/`,
-     - `mediafiles/` — rozpakowane pliki firm (bez roboczych `sheet_file_drafts` i `sheet_file_backups`) + podfolder `mapy/` (10 aktualnych PNG),
+     - `mediafiles/` — czysty widok **aktywnych** plików bieżących firm z czytelnymi nazwami (`Firma [Stoisko]_idX.ext`, bez roboczych draftów i osieroconych plików z poprzednich edycji, budowany przez `CURATED_MEDIA_DIR=/backups/media-curated`) + podfolder `mapy/` (10 aktualnych PNG),
      - `mediafiles-archiwum-zmian/YYYY-MM-DD/` — automatyczny backup usuniętych/nadpisanych plików (`--backup-dir`, retencja `GDRIVE_MEDIA_ARCHIVE_RETENTION_DAYS=30` dni).
    - Awaria sieci lub Google Drive nie przerywa lokalnego backupu na VPS — wysyła osobny alert e-mail.
 

@@ -83,6 +83,7 @@ services:
       EXPORT_RETENTION_DAYS: ${EXPORT_RETENTION_DAYS:-7}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
       EMERGENCY_EXPORT_DIR: /backups/exports
+      CURATED_MEDIA_DIR: /backups/media-curated
       SKIP_MIGRATIONS: "true"
       SKIP_COLLECTSTATIC: "true"
     env_file:

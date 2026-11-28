@@ -20,9 +20,9 @@ RUN curl -f -L https://github.com/aptible/supercronic/releases/download/v0.2.26/
     test -x /usr/local/bin/supercronic || (echo "Failed to install supercronic" && exit 1)
 
 # Create backup and secrets directories with proper permissions
-RUN mkdir -p /backups /backups/exports /secrets && \
+RUN mkdir -p /backups /backups/exports /backups/media-curated /secrets && \
     chmod 755 /backups /secrets && \
-    chmod 775 /backups/exports
+    chmod 775 /backups/exports /backups/media-curated
 
 # Copy backup, restore, sync, alert, and entrypoint scripts
 COPY backup.sh /usr/local/bin/backup.sh

@@ -8,6 +8,13 @@ import uuid
 import datetime
 import django.utils
 
+from .media_naming import (
+    upload_catalogue_logo,
+    upload_fire_cert,
+    upload_logo_sign,
+    upload_stand_visualization,
+)
+
 STATUS_MAIN = 'main'
 STATUS_PARTENER = 'partner'
 STATUS_BASIC = 'basic'
@@ -488,10 +495,10 @@ class StandDetails(models.Model):
     sc_details = models.CharField(max_length=255, verbose_name="wymiary własnej zabudowy", blank=True)
     brought_equipment = models.TextField(blank=True, verbose_name="sprzęt przywożony przez firmę")
     name_sign_text = models.CharField(max_length=255, verbose_name="napis na fryz", blank=True)
-    logo_sign_file = models.FileField(upload_to='logos', verbose_name="Logotyp na fryz", blank=True)
-    fire_cert = models.FileField(upload_to="fire_certs", verbose_name="certyfikat o niepalności", blank=True)
+    logo_sign_file = models.FileField(upload_to=upload_logo_sign, verbose_name="Logotyp na fryz", blank=True)
+    fire_cert = models.FileField(upload_to=upload_fire_cert, verbose_name="certyfikat o niepalności", blank=True)
     stand_visualization = models.FileField(
-        upload_to="stand_visualizations",
+        upload_to=upload_stand_visualization,
         blank=True,
         verbose_name="wizualizacja stoiska",
     )
@@ -650,7 +657,7 @@ def ensure_basic_workshop_skipped(company) -> Workshop:
 class Description(models.Model):
     company = models.OneToOneField(Company, on_delete=models.CASCADE, related_name='description')
     descr = models.TextField(verbose_name="opis firmy")
-    logo_file = models.FileField(upload_to='catalogue_logos', verbose_name="Logotyp do katalogu", blank=True)
+    logo_file = models.FileField(upload_to=upload_catalogue_logo, verbose_name="Logotyp do katalogu", blank=True)
     dl = models.ForeignKey(Deadline, on_delete=models.SET_NULL, null=True)
 
 class FinalData(models.Model):

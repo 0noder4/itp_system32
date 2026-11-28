@@ -7,15 +7,16 @@ import zipfile
 
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from PIL import Image
 
-from companies.models import Company, Feedback, MapLayout, Settings, Stand, Workshop
+from companies.models import Company, Description, Feedback, MapLayout, Settings, Stand, StandDetails, Workshop
 
 from .emergency_export import WARSAW_TZ, build_emergency_xlsx_files
-from .models import SheetCellStyle, StaffMeal
+from .models import SheetCellStyle, SheetCellValue, StaffMeal
 
 User = get_user_model()
 
@@ -241,3 +242,94 @@ class EmergencyXlsxExportTests(TestCase):
             )
 
         self.assertEqual(len(mail.outbox), 0)
+
+    def test_upload_to_generates_short_company_media_paths(self):
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            long_company = Company.objects.create(
+                name='Żółć Spółka z Bardzo Długą Nazwą Marketingową',
+                email='long@example.com',
+                status='partner',
+            )
+            details = StandDetails.objects.create(company=long_company)
+            details.logo_sign_file.save(
+                'Zrzut ekranu 2026-11-28 o 14.00.00.PNG',
+                SimpleUploadedFile('Zrzut ekranu 2026-11-28 o 14.00.00.PNG', b'logo-1', content_type='image/png'),
+                save=True,
+            )
+            first_name = details.logo_sign_file.name
+            self.assertRegex(first_name, rf'^logos/[a-z0-9-]{{1,30}}_id{long_company.id}_[0-9a-f]{{4}}\.png$')
+            self.assertLessEqual(len(Path(first_name).name), 46)
+
+            details.logo_sign_file.save(
+                'inny plik.png',
+                SimpleUploadedFile('inny plik.png', b'logo-2', content_type='image/png'),
+                save=True,
+            )
+            self.assertNotEqual(details.logo_sign_file.name, first_name)
+
+            details.fire_cert.save('certyfikat.PDF', SimpleUploadedFile('certyfikat.PDF', b'pdf', content_type='application/pdf'), save=True)
+            self.assertRegex(details.fire_cert.name, rf'^fire_certs/[a-z0-9-]{{1,30}}_id{long_company.id}_[0-9a-f]{{4}}\.pdf$')
+
+            details.stand_visualization.save('wiz.jpg', SimpleUploadedFile('wiz.jpg', b'jpg', content_type='image/jpeg'), save=True)
+            self.assertRegex(details.stand_visualization.name, rf'^stand_visualizations/[a-z0-9-]{{1,30}}_id{long_company.id}_[0-9a-f]{{4}}\.jpg$')
+
+            desc = Description.objects.create(company=long_company, descr='opis')
+            desc.logo_file.save('katalog.svg', SimpleUploadedFile('katalog.svg', b'<svg/>', content_type='image/svg+xml'), save=True)
+            self.assertRegex(desc.logo_file.name, rf'^catalogue_logos/[a-z0-9-]{{1,30}}_id{long_company.id}_[0-9a-f]{{4}}\.svg$')
+
+    def test_curated_media_mirror_keeps_only_active_files_with_readable_names(self):
+        with tempfile.TemporaryDirectory() as media_root, tempfile.TemporaryDirectory() as out_root, tempfile.TemporaryDirectory() as curated_root, override_settings(MEDIA_ROOT=media_root):
+            details = StandDetails.objects.create(company=self.company)
+            details.logo_sign_file.save('orig.png', SimpleUploadedFile('orig.png', b'logo-bytes', content_type='image/png'), save=True)
+            desc = Description.objects.create(company=self.company, descr='opis')
+            desc.logo_file.save('cat.png', SimpleUploadedFile('cat.png', b'cat-bytes', content_type='image/png'), save=True)
+
+            settings_obj = Settings.get_settings()
+            settings_obj.terms_pdf.save('regulamin_33_itp.pdf', SimpleUploadedFile('regulamin_33_itp.pdf', b'terms-bytes', content_type='application/pdf'), save=True)
+
+            custom_dir = Path(media_root) / 'sheet_custom_media' / str(self.company.id) / 'lg.extra'
+            custom_dir.mkdir(parents=True, exist_ok=True)
+            custom_file = custom_dir / 'abc_plik.pdf'
+            custom_file.write_bytes(b'custom-bytes')
+            SheetCellValue.objects.create(
+                company=self.company,
+                column_key='lg.extra',
+                value=[{'id': '1', 'path': f'sheet_custom_media/{self.company.id}/lg.extra/abc_plik.pdf', 'name': 'plik.pdf'}],
+            )
+
+            # Orphaned / legacy garbage that must NEVER appear in curated mirror
+            orphan_dir = Path(media_root) / 'catalogu\u0435s'
+            orphan_dir.mkdir(parents=True, exist_ok=True)
+            (orphan_dir / 'stare.png').write_bytes(b'legacy')
+
+            call_command(
+                'export_emergency_xlsx',
+                output_dir=out_root,
+                curated_media_dir=curated_root,
+            )
+
+            curated_path = Path(curated_root)
+            rel_files = {p.relative_to(curated_path).as_posix() for p in curated_path.rglob('*') if p.is_file()}
+            expected_logo = f'logos/BackupTestCo [C5]_id{self.company.id}.png'
+            expected_cat = f'catalogue_logos/BackupTestCo [C5]_id{self.company.id}.png'
+            expected_custom = f'sheet_custom_media/backuptestco_id{self.company.id}_lg-extra_1.pdf'
+            self.assertIn(expected_logo, rel_files)
+            self.assertIn(expected_cat, rel_files)
+            self.assertIn(expected_custom, rel_files)
+            self.assertTrue(any(p.startswith('terms/') and p.endswith('.pdf') for p in rel_files))
+            self.assertFalse(any('catalogu' in p and p.startswith('catalogu\u0435s') for p in rel_files))
+            self.assertEqual((curated_path / expected_logo).read_bytes(), b'logo-bytes')
+
+            # Update stand number & delete catalogue logo -> curated mirror must reflect changes
+            Stand.objects.filter(company=self.company, day='day2').update(stand_number='D1')
+            desc.logo_file.delete(save=True)
+
+            call_command(
+                'export_emergency_xlsx',
+                output_dir=out_root,
+                curated_media_dir=curated_root,
+            )
+            rel_after = {p.relative_to(curated_path).as_posix() for p in curated_path.rglob('*') if p.is_file()}
+            self.assertNotIn(expected_logo, rel_after)
+            self.assertNotIn(expected_cat, rel_after)
+            self.assertIn(f'logos/BackupTestCo [C5-D1]_id{self.company.id}.png', rel_after)

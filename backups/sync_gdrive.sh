@@ -65,6 +65,7 @@ fi
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 MEDIA_DIR="${MEDIA_DIR:-/mediafiles}"
+CURATED_MEDIA_DIR="${CURATED_MEDIA_DIR:-${BACKUP_DIR}/media-curated}"
 DB_NAME="${DATABASE_NAME:-}"
 DB_HOST="${DATABASE_HOST:-db}"
 DB_USER="${DATABASE_USER:-root}"
@@ -250,40 +251,58 @@ if [[ "$RUN_DB" == "true" ]]; then
     else
         log "Syncing database dumps (${#db_files[@]} files) to gdrive:baza-sql..."
         run_rclone sync "$BACKUP_DIR" "gdrive:baza-sql" \
-            --include "/*.sql.gz" \
-            --exclude "*"
+            --include "/*.sql.gz"
         log "Database dumps synced to gdrive:baza-sql."
     fi
 fi
 
 if [[ "$RUN_MEDIA" == "true" ]]; then
     CURRENT_STAGE="sync-mediafiles"
-    if [[ ! -d "$MEDIA_DIR" ]]; then
-        log "WARNING: Media directory ${MEDIA_DIR} does not exist; skipping gdrive:mediafiles sync."
-    else
-        media_count=$(find "$MEDIA_DIR" -type f \
+    sync_source=""
+    sync_mode=""
+    if [[ -d "$CURATED_MEDIA_DIR" ]]; then
+        first_curated_file=$(find "$CURATED_MEDIA_DIR" -type f -print -quit)
+        if [[ -n "$first_curated_file" ]]; then
+            sync_source="$CURATED_MEDIA_DIR"
+            sync_mode="curated"
+        fi
+    fi
+    if [[ -z "$sync_source" && -d "$MEDIA_DIR" ]]; then
+        first_media_file=$(find "$MEDIA_DIR" -type f \
             ! -path "${MEDIA_DIR}/sheet_file_drafts/*" \
             ! -path "${MEDIA_DIR}/sheet_file_backups/*" \
             ! -path "${MEDIA_DIR}/mapy/*" \
-            | head -n 1 | wc -l)
-        if [[ "$media_count" -eq 0 ]]; then
-            log "WARNING: No eligible mediafiles found in ${MEDIA_DIR}; skipping gdrive:mediafiles sync."
+            -print -quit)
+        if [[ -n "$first_media_file" ]]; then
+            sync_source="$MEDIA_DIR"
+            sync_mode="raw"
+        fi
+    fi
+
+    if [[ -z "$sync_source" ]]; then
+        log "WARNING: No eligible mediafiles found in ${CURATED_MEDIA_DIR} or ${MEDIA_DIR}; skipping gdrive:mediafiles sync."
+    else
+        archive_day=$(date +%Y-%m-%d)
+        log "Syncing ${sync_mode} mediafiles from ${sync_source} to gdrive:mediafiles (archive dir: mediafiles-archiwum-zmian/${archive_day})..."
+        if [[ "$sync_mode" == "curated" ]]; then
+            run_rclone sync "$sync_source" "gdrive:mediafiles" \
+                --exclude "/mapy/**" \
+                --backup-dir "gdrive:mediafiles-archiwum-zmian/${archive_day}"
         else
-            archive_day=$(date +%Y-%m-%d)
-            log "Syncing mediafiles to gdrive:mediafiles (archive dir: mediafiles-archiwum-zmian/${archive_day})..."
-            run_rclone sync "$MEDIA_DIR" "gdrive:mediafiles" \
+            run_rclone sync "$sync_source" "gdrive:mediafiles" \
                 --exclude "/sheet_file_drafts/**" \
                 --exclude "/sheet_file_backups/**" \
                 --exclude "/mapy/**" \
                 --backup-dir "gdrive:mediafiles-archiwum-zmian/${archive_day}"
-            log "Mediafiles synced to gdrive:mediafiles."
+        fi
+        log "Mediafiles synced to gdrive:mediafiles."
 
-            CURRENT_STAGE="sprzatanie-archiwum-zmian"
-            if rclone lsf "gdrive:" --dirs-only --contimeout 30s --timeout 60s 2>/dev/null | grep -qx "mediafiles-archiwum-zmian/"; then
-                run_rclone delete "gdrive:mediafiles-archiwum-zmian" \
-                    --min-age "${GDRIVE_MEDIA_ARCHIVE_RETENTION_DAYS}d"
-                run_rclone rmdirs "gdrive:mediafiles-archiwum-zmian" --leave-root
-            fi
+        CURRENT_STAGE="sprzatanie-archiwum-zmian"
+        root_dirs=$(rclone lsf "gdrive:" --dirs-only --contimeout 30s --timeout 60s 2>/dev/null || true)
+        if printf '%s\n' "$root_dirs" | grep -Fx "mediafiles-archiwum-zmian/" >/dev/null; then
+            run_rclone delete "gdrive:mediafiles-archiwum-zmian" \
+                --min-age "${GDRIVE_MEDIA_ARCHIVE_RETENTION_DAYS}d"
+            run_rclone rmdirs "gdrive:mediafiles-archiwum-zmian" --leave-root
         fi
     fi
 fi
@@ -295,7 +314,7 @@ if [[ "$RUN_EXPORTS" == "true" ]]; then
         log "WARNING: Exports directory ${EXPORTS_ROOT} does not exist; skipping exports sync."
     else
         latest_export_dir=$(find "$EXPORTS_ROOT" -mindepth 1 -maxdepth 1 -type d ! -name '.tmp_*' -printf '%f\n' \
-            | grep -E '^[0-9]{8}_[0-9]{6}' | sort -r | head -n 1 || true)
+            | grep -E '^[0-9]{8}_[0-9]{6}' | sort -r | sed -n '1p' || true)
         if [[ -z "$latest_export_dir" ]]; then
             log "WARNING: No timestamped export folders found in ${EXPORTS_ROOT}; skipping exports sync."
         else
@@ -309,8 +328,7 @@ if [[ "$RUN_EXPORTS" == "true" ]]; then
             if [[ -d "${latest_full}/mapy" ]] && compgen -G "${latest_full}/mapy/*.png" >/dev/null; then
                 log "Syncing latest hall map PNGs to gdrive:mediafiles/mapy..."
                 run_rclone sync "${latest_full}/mapy" "gdrive:mediafiles/mapy" \
-                    --include "*.png" \
-                    --exclude "*"
+                    --include "*.png"
             fi
             log "Emergency exports and maps synced to Google Drive."
         fi

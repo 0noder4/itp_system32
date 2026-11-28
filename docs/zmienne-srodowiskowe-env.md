@@ -292,7 +292,7 @@ STRAPI_API_TOKEN=
 
 W `backend/backend/settings.py` backend odczytuje nazwę użytkownika DB jako `DATABASE_USERNAME`, a w `.env.example` występuje `DATABASE_USER`. Mapowanie między tymi nazwami robi Docker Compose (`DATABASE_USERNAME: ${DATABASE_USER}`), więc konfiguracja jest poprawna.
 
-Zmienne techniczne kontenera `scheduler` (`SKIP_MIGRATIONS`, `SKIP_COLLECTSTATIC`, `EMERGENCY_EXPORT_DIR`) są ustawione bezpośrednio w `compose.yml` i `compose.prod.yml`, więc nie trzeba ich dopisywać do `.env`.
+Zmienne techniczne kontenera `scheduler` (`SKIP_MIGRATIONS`, `SKIP_COLLECTSTATIC`, `EMERGENCY_EXPORT_DIR`, `CURATED_MEDIA_DIR`) są ustawione bezpośrednio w `compose.yml` i `compose.prod.yml`, więc nie trzeba ich dopisywać do `.env`.
 
 ## Uwaga bezpieczeństwa (backupy)
 

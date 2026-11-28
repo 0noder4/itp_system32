@@ -20,6 +20,7 @@ from companies.models import Settings
 from .definitions import CATALOG
 from .map_export import build_map_sheet_entries
 from .map_png_export import build_map_png_files
+from .media_curated_export import sync_curated_media_dir
 from .service import build_tab_payload, visible_columns
 from .values import present
 from .xlsx import build_xlsx_workbook
@@ -182,6 +183,7 @@ def export_emergency_xlsx(
     retention_days: int = 7,
     tagged_retention_days: int = 30,
     tag: str = '',
+    curated_media_dir: str | Path | None = None,
 ) -> Path:
     """Write and verify all emergency .xlsx files and PNG hall maps atomically, then prune expired directories."""
     root = Path(output_dir)
@@ -234,6 +236,8 @@ def export_emergency_xlsx(
         retention_days=retention_days,
         tagged_retention_days=tagged_retention_days,
     )
+    if curated_media_dir:
+        sync_curated_media_dir(curated_media_dir)
     return target_dir
 
 

@@ -288,7 +288,7 @@ if [[ "$RUN_DB" == "true" ]]; then
     fi
 
     CURRENT_STAGE="kompresja-i-test-db"
-    gzip -c "$DB_SQL_TMP" > "$DB_GZ_TMP"
+    gzip -nc < "$DB_SQL_TMP" > "$DB_GZ_TMP"
     rm -f "$DB_SQL_TMP"
     gzip -t "$DB_GZ_TMP"
     mv -f "$DB_GZ_TMP" "$DB_FILE"

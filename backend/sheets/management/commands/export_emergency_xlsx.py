@@ -49,12 +49,18 @@ class Command(BaseCommand):
             action='store_true',
             help='Disable sending email alert on export failure.',
         )
+        parser.add_argument(
+            '--curated-media-dir',
+            default=os.getenv('CURATED_MEDIA_DIR', '').strip(),
+            help='Optional directory where active DB-linked media files are mirrored with readable company names.',
+        )
 
     def handle(self, *args, **options):
         output_dir = options['output_dir']
         retention_days = options['retention_days']
         tagged_retention_days = options['tagged_retention_days']
         tag = options['tag']
+        curated_media_dir = (options['curated_media_dir'] or '').strip() or None
 
         try:
             target_dir = export_emergency_xlsx(
@@ -62,6 +68,7 @@ class Command(BaseCommand):
                 retention_days=retention_days,
                 tagged_retention_days=tagged_retention_days,
                 tag=tag,
+                curated_media_dir=curated_media_dir,
             )
         except Exception as exc:
             self.stderr.write(self.style.ERROR(f'Emergency .xlsx export failed: {exc}'))
@@ -77,8 +84,14 @@ class Command(BaseCommand):
         files = sorted(p.name for p in target_dir.iterdir() if p.is_file())
         map_dir = target_dir / 'mapy'
         map_files = sorted(p.name for p in map_dir.iterdir() if p.is_file()) if map_dir.is_dir() else []
+        curated_suffix = ''
+        if curated_media_dir:
+            from pathlib import Path
+            curated_root = Path(curated_media_dir)
+            curated_count = sum(1 for p in curated_root.rglob('*') if p.is_file()) if curated_root.is_dir() else 0
+            curated_suffix = f'; curated media: {curated_count}'
         self.stdout.write(
             self.style.SUCCESS(
-                f'Emergency .xlsx export saved to {target_dir} ({", ".join(files)}; mapy: {len(map_files)} PNG)'
+                f'Emergency .xlsx export saved to {target_dir} ({", ".join(files)}; mapy: {len(map_files)} PNG{curated_suffix})'
             )
         )

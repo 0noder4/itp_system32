@@ -2206,7 +2206,11 @@ class FormFileUploadTests(SheetsApiBase):
         partner = next(row for row in payload['rows'] if row['company_id'] == self.partner.id)
         self.assertEqual(partner['cells']['sign.logo']['name'], 'new-logo.png')
         self.assertTrue(payload['drafts'][f'{self.partner.id}|sign.logo'])
-        self.assertIn('old-logo', payload['form_values'][f'{self.partner.id}|sign.logo']['name'])
+        self.assertEqual(
+            payload['form_values'][f'{self.partner.id}|sign.logo']['name'],
+            old_name.rsplit('/', 1)[-1],
+        )
+        self.assertIn(f'_id{self.partner.id}_', payload['form_values'][f'{self.partner.id}|sign.logo']['name'])
         draft_storage_path = partner['cells']['sign.logo']['path']
         self.assertTrue(default_storage.exists(draft_storage_path))
 
@@ -2223,12 +2227,15 @@ class FormFileUploadTests(SheetsApiBase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertFalse(default_storage.exists(draft_storage_path))
         details.refresh_from_db()
-        self.assertIn('new-logo', details.logo_sign_file.name)
+        self.assertTrue(details.logo_sign_file.name.startswith('logos/'))
+        self.assertIn(f'_id{self.partner.id}_', details.logo_sign_file.name)
+        self.assertNotEqual(details.logo_sign_file.name, old_name)
         self.assertNotIn('sheet_file_', details.logo_sign_file.name)
         self.assertEqual(details.logo_sign_file.read(), b'new-png-bytes')
         override = SheetCellFormOverride.objects.get(company=self.partner, column_key='sign.logo')
         self.assertIsInstance(override.previous_value, dict)
-        self.assertIn('old-logo', override.previous_value['name'])
+        self.assertIn(f'_id{self.partner.id}_', override.previous_value['name'])
+        self.assertTrue(override.previous_value['path'].startswith('sheet_file_backups/'))
         self.assertTrue(response.data['applied'][0]['form_override'])
         backup_storage_path = override.previous_value['path']
         self.assertTrue(default_storage.exists(backup_storage_path))
@@ -2242,7 +2249,8 @@ class FormFileUploadTests(SheetsApiBase):
         self.assertFalse(default_storage.exists(backup_storage_path))
         details.refresh_from_db()
         self.assertEqual(details.logo_sign_file.read(), b'old-png-bytes')
-        self.assertIn('old-logo', details.logo_sign_file.name)
+        self.assertTrue(details.logo_sign_file.name.startswith('logos/'))
+        self.assertIn(f'_id{self.partner.id}_', details.logo_sign_file.name)
         self.assertNotIn('sheet_file_', details.logo_sign_file.name)
         self.assertFalse(
             SheetCellFormOverride.objects.filter(company=self.partner, column_key='sign.logo').exists()

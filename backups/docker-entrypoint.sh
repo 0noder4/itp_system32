@@ -14,9 +14,9 @@ if [ -n "$TZ" ]; then
 fi
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
-mkdir -p "$BACKUP_DIR" "${BACKUP_DIR}/exports"
-chown 1001:1001 "${BACKUP_DIR}/exports"
-chmod 775 "${BACKUP_DIR}/exports"
+mkdir -p "$BACKUP_DIR" "${BACKUP_DIR}/exports" "${BACKUP_DIR}/media-curated"
+chown 1001:1001 "${BACKUP_DIR}/exports" "${BACKUP_DIR}/media-curated"
+chmod 775 "${BACKUP_DIR}/exports" "${BACKUP_DIR}/media-curated"
 
 # Create crontab file for supercronic
 CRONTAB_FILE="/etc/crontab"
@@ -28,9 +28,9 @@ GDRIVE_EXPORTS_SYNC_SCHEDULE="${GDRIVE_EXPORTS_SYNC_SCHEDULE:-5 3 * * *}"
 {
     echo "${BACKUP_SCHEDULE} /usr/local/bin/backup.sh --db-only >> ${BACKUP_DIR}/cron.log 2>&1"
     if [ "$MEDIA_BACKUP_ENABLED" = "true" ]; then
-        echo "${MEDIA_BACKUP_SCHEDULE} /usr/local/bin/backup.sh --media-only >> ${BACKUP_DIR}/cron.log 2>&1"
+        echo "${MEDIA_BACKUP_SCHEDULE} /usr/local/bin/backup.sh --media-only --no-sync >> ${BACKUP_DIR}/cron.log 2>&1"
     fi
-    echo "${GDRIVE_EXPORTS_SYNC_SCHEDULE} /usr/local/bin/sync_gdrive.sh --exports >> ${BACKUP_DIR}/cron.log 2>&1"
+    echo "${GDRIVE_EXPORTS_SYNC_SCHEDULE} /usr/local/bin/sync_gdrive.sh --exports --media >> ${BACKUP_DIR}/cron.log 2>&1"
 } > "$CRONTAB_FILE"
 chmod 644 "$CRONTAB_FILE"
 
