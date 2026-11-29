@@ -1,21 +1,21 @@
 # System backupów ITP System 32
 
-Automatyczny system kopii zapasowych dla bazy MySQL, plików wgranych przez użytkowników (`mediafiles`) oraz nocnej paczki ratunkowej `.xlsx` dla zespołów.
+Automatyczny system kopii zapasowych dla bazy MySQL, plików wgranych przez użytkowników (`mediafiles`) oraz paczki ratunkowej `.xlsx` + map PNG dla zespołów — wykonywany w spójnych turach **3× dziennie o 02:00, 12:00 i 18:00** (`Europe/Warsaw`).
 
 ## Jak to działa
 
 1. **Baza danych MySQL (`backup` / `supercronic`):**
-   - Harmonogram domyślny: co 6 godzin (`0 */6 * * *`, strefa `Europe/Warsaw`).
+   - Harmonogram domyślny: 3× dziennie o `02:00`, `12:00`, `18:00` (`0 2,12,18 * * *`, strefa `Europe/Warsaw`) — uruchamiany razem z `mediafiles` w jednej turze `backup.sh --no-sync` (wspólny timestamp).
    - Zrzut przez `mysqldump --single-transaction --quick --lock-tables=false --routines --triggers --default-character-set=utf8mb4`, kompresja `gzip`, test spójności `gzip -t`.
    - Pliki trafiają do `/backups/<DATABASE_NAME>_YYYYMMDD_HHMMSS[_tag].sql.gz`.
    - Retencja domyślna: `30` dni (`BACKUP_RETENTION_DAYS`).
 
 2. **Pliki `mediafiles` (`backup` / `supercronic`):**
    - Wolumen `mediafiles` jest podpięty **tylko do odczytu (`:ro`)**, żeby proces backupu nie mógł uszkodzić plików produkcji.
-   - Harmonogram domyślny: raz dziennie w nocy o `02:30` (`30 2 * * *`, strefa `Europe/Warsaw`).
+   - Harmonogram domyślny: razem z bazą w ramach `BACKUP_SCHEDULE` (`02:00`, `12:00`, `18:00` `Europe/Warsaw`, gdy `MEDIA_BACKUP_ENABLED=true`).
    - Archiwum `tar --numeric-owner -czf` + weryfikacja `tar -tzf`.
    - Pliki trafiają do `/backups/mediafiles_YYYYMMDD_HHMMSS[_tag].tar.gz`.
-   - Retencja domyślna: `14` dni dla kopii nocnych (`MEDIA_BACKUP_RETENTION_DAYS`), `30` dni dla kopii tagowanych (`pre-deploy`, `pre-restore`).
+   - Retencja domyślna: `14` dni dla kopii cyklicznych (`MEDIA_BACKUP_RETENTION_DAYS`), `30` dni dla kopii tagowanych (`pre-deploy`, `pre-restore`).
 
 3. **Dynamiczny bezpiecznik miejsca na dysku i blokada współbieżności:**
    - Równoległe uruchomienia (np. cron + ręczny `pre-deploy`) kolejkuje `flock -w 300 /tmp/backup.lock`.
@@ -23,9 +23,9 @@ Automatyczny system kopii zapasowych dla bazy MySQL, plików wgranych przez uży
    - Przed archiwizacją `mediafiles` skrypt mierzy bieżący rozmiar katalogu `/mediafiles` i wymaga co najmniej `rozmiar_mediafiles + BACKUP_MIN_FREE_GB`. Jeśli miejsca jest za mało, przerywa i wysyła alert e-mail.
    - Logi `/backups/backup.log` oraz `/backups/cron.log` są automatycznie przycinane do ostatnich 5000 linii.
 
-4. **Nocna paczka ratunkowa `.xlsx` + mapy PNG (`scheduler`):**
-   - Raz dziennie w nocy (domyślnie `02:45` `Europe/Warsaw`) kontener `scheduler` uruchamia `python manage.py export_emergency_xlsx`.
-   - W `/backups/exports/YYYYMMDD_HHMMSS/` powstaje **6 zweryfikowanych plików `.xlsx`** oraz podfolder **`mapy/`** z **10 widokami mapy hali PNG** (5 widoków × 2 dni):
+4. **Paczka ratunkowa `.xlsx` + mapy PNG + `media-curated/` (`scheduler`):**
+   - 3× dziennie o `02:00`, `12:00`, `18:00` (`Europe/Warsaw`) kontener `scheduler` uruchamia `python manage.py export_emergency_xlsx`.
+   - W `/backups/exports/YYYYMMDD_HHMMSS/` powstaje **6 zweryfikowanych plików `.xlsx`** oraz podfolder **`mapy/`** z **10 widokami mapy hali PNG** (5 widoków × 2 dni), a w `/backups/media-curated/` aktualizowany jest czysty widok aktywnych mediów:
      - `lg.xlsx` (wszystkie zakładki LG),
      - `fr.xlsx` (wszystkie zakładki FR),
      - `tr.xlsx` (warsztaty TR),
@@ -33,14 +33,14 @@ Automatyczny system kopii zapasowych dla bazy MySQL, plików wgranych przez uży
      - `mapa.xlsx` (mapa wizualna 2D + lista stoisk),
      - `wszystkie-arkusze.xlsx` (jeden plik zbiorczy z wszystkimi zakładkami),
      - `mapy/mapa-itp-dzien-{1|2}[...].png` (domyślny, `-rozmiary`, `-partnerzy`, `-rozmiary-partnerzy`, `-czysty`).
-   - Retencja domyślna: `7` dni (`EXPORT_RETENTION_DAYS`), dla tagowanych `30` dni (`BACKUP_RETENTION_DAYS`).
+   - Retencja domyślna: `14` dni (`EXPORT_RETENTION_DAYS`), dla tagowanych `30` dni (`BACKUP_RETENTION_DAYS`).
 
 5. **Synchronizacja off-site na Google Drive (`rclone` + `sync_gdrive.sh`):**
-   - Po udanym lokalnym backupie DB lub `mediafiles` (oraz o `03:05` po eksporcie `.xlsx` + mapek PNG), gdy `GDRIVE_SYNC_ENABLED=true`, skrypt `sync_gdrive.sh` synchronizuje dane na Dysk współdzielony Google (`itp-backups`) kontem usługi (`GDRIVE_SERVICE_ACCOUNT_FILE`):
+   - O `02:15`, `12:15`, `18:15` (`GDRIVE_SYNC_SCHEDULE=15 2,12,18 * * *`, gdy `GDRIVE_SYNC_ENABLED=true`, z oczekiwaniem na ewentualny katalog `.tmp_*` eksportu) skrypt `sync_gdrive.sh --all` synchronizuje cały komplet na Dysk współdzielony Google (`itp-backups`) kontem usługi (`GDRIVE_SERVICE_ACCOUNT_FILE`):
      - `baza-sql/` — zrzuty `.sql.gz`,
-     - `excele-ratunkowe/` — historia 7 dni + zawsze aktualny folder `najnowsze/`,
-     - `mediafiles/` — czysty widok **aktywnych** plików bieżących firm z czytelnymi nazwami (`Firma [Stoisko]_idX.ext`, bez roboczych draftów i osieroconych plików z poprzednich edycji, budowany przez `CURATED_MEDIA_DIR=/backups/media-curated`) + podfolder `mapy/` (10 aktualnych PNG),
-     - `mediafiles-archiwum-zmian/YYYY-MM-DD/` — automatyczny backup usuniętych/nadpisanych plików (`--backup-dir`, retencja `GDRIVE_MEDIA_ARCHIVE_RETENTION_DAYS=30` dni).
+     - `excele-ratunkowe/` — historia 14 dni + zawsze aktualny folder `najnowsze/`,
+     - `mediafiles/` — czysty widok **aktywnych** plików bieżących firm z czytelnymi nazwami (`Firma [Stoisko]_idX.ext`, bez roboczych draftów i osieroconych plików z poprzednich edycji, budowany przez `CURATED_MEDIA_DIR=/backups/media-curated`) + podfolder `mapy/` (10 aktualnych PNG). Porównanie po `--checksum` (MD5) sprawia, że niezmienione pliki nie są ponownie wysyłane ani nadpisywane.
+     - `mediafiles-archiwum-zmian/YYYY-MM-DD_HHMM/` — automatyczny backup wyłącznie zmienionych/usuniętych plików z danej tury (`--backup-dir`, retencja `GDRIVE_MEDIA_ARCHIVE_RETENTION_DAYS=30` dni, po czym wygasłe trafiają do Kosza Google Drive).
    - Awaria sieci lub Google Drive nie przerywa lokalnego backupu na VPS — wysyła osobny alert e-mail.
 
 6. **Alerty e-mail WYŁĄCZNIE przy awarii:**
@@ -55,23 +55,22 @@ Automatyczny system kopii zapasowych dla bazy MySQL, plików wgranych przez uży
 | Zmienna | Domyślna wartość | Opis |
 |---|---|---|
 | `TZ` | `Europe/Warsaw` | Strefa czasowa harmonogramów |
-| `BACKUP_SCHEDULE` | `0 */6 * * *` | Cron dla bazy MySQL |
+| `BACKUP_SCHEDULE` | `0 2,12,18 * * *` | Cron pełnego backupu DB + `mediafiles` |
 | `BACKUP_RETENTION_DAYS` | `30` | Retencja dumpów DB i paczek tagowanych (dni) |
-| `MEDIA_BACKUP_ENABLED` | `true` | Czy wykonywać nocny backup `mediafiles` |
-| `MEDIA_BACKUP_SCHEDULE` | `30 2 * * *` | Cron dla `mediafiles` |
-| `MEDIA_BACKUP_RETENTION_DAYS` | `14` | Retencja nocnych archiwów `mediafiles` (dni) |
+| `MEDIA_BACKUP_ENABLED` | `true` | Czy dołączać archiwum `mediafiles` w każdej turze `BACKUP_SCHEDULE` |
+| `MEDIA_BACKUP_RETENTION_DAYS` | `14` | Retencja cyklicznych archiwów `mediafiles` (dni) |
 | `BACKUP_MIN_FREE_GB` | `5` | Minimalny zapas wolnego miejsca na `/backups` (GB) |
 | `BACKUP_ON_START` | `false` | Czy wykonać pełny backup przy starcie kontenera |
 | `BACKUP_ALERT_EMAIL` | *(puste)* | Opcjonalny awaryjny fallback, gdy brak wpisu w `Settings` |
-| `EMERGENCY_EXPORT_ENABLED` | `true` | Czy generować nocne paczki `.xlsx` |
-| `EMERGENCY_EXPORT_HOUR` | `2` | Godzina nocnego eksportu `.xlsx` (`Europe/Warsaw`) |
-| `EMERGENCY_EXPORT_MINUTE` | `45` | Minuta nocnego eksportu `.xlsx` (`Europe/Warsaw`) |
-| `EXPORT_RETENTION_DAYS` | `7` | Retencja folderów `.xlsx` (dni) |
+| `EMERGENCY_EXPORT_ENABLED` | `true` | Czy generować cykliczne paczki `.xlsx`, mapy PNG i `media-curated/` |
+| `EMERGENCY_EXPORT_HOURS` | `2,12,18` | Lista godzin eksportu `.xlsx` (`Europe/Warsaw`) |
+| `EMERGENCY_EXPORT_MINUTE` | `0` | Minuta eksportu `.xlsx` (`Europe/Warsaw`) |
+| `EXPORT_RETENTION_DAYS` | `14` | Retencja folderów `.xlsx` (dni) |
 | `GDRIVE_SYNC_ENABLED` | `false` | Włącza automatyczną wysyłkę na Google Drive przez `rclone` |
 | `GDRIVE_SHARED_DRIVE_ID` | *(puste)* | ID Dysku współdzielonego Google (`0A...`) |
 | `GDRIVE_SERVICE_ACCOUNT_FILE` | `/secrets/gdrive-sa.json` | Ścieżka w kontenerze do klucza `.json` konta usługi |
-| `GDRIVE_EXPORTS_SYNC_SCHEDULE` | `5 3 * * *` | Cron wysyłki nocnych eksportów `.xlsx` i mapek PNG na Drive |
-| `GDRIVE_MEDIA_ARCHIVE_RETENTION_DAYS` | `30` | Retencja skasowanych/nadpisanych plików w `mediafiles-archiwum-zmian/` (dni) |
+| `GDRIVE_SYNC_SCHEDULE` | `15 2,12,18 * * *` | Cron pełnej wysyłki na Google Drive (`sync_gdrive.sh --all`) |
+| `GDRIVE_MEDIA_ARCHIVE_RETENTION_DAYS` | `30` | Retencja zmienionych/usuniętych plików w `mediafiles-archiwum-zmian/` (dni) |
 
 ---
 

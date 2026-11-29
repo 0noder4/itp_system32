@@ -149,11 +149,11 @@ docker compose -f compose.prod.yml ps
 
 ## Kopie zapasowe i bezpieczeństwo danych
 
-- Za automatyczne backupy odpowiada kontener `backup` (`/usr/local/bin/backup.sh`):
-  - **Baza MySQL:** co 6 godzin (`BACKUP_SCHEDULE=0 */6 * * *`, retencja `30` dni, test `gzip -t`).
-  - **`mediafiles`:** raz dziennie w nocy (`MEDIA_BACKUP_SCHEDULE=30 2 * * *`, retencja `14` dni, wolumen montowany `:ro`, test `tar -tzf`).
+- Za automatyczne backupy odpowiada kontener `backup` (`/usr/local/bin/backup.sh` i `/usr/local/bin/sync_gdrive.sh`):
+  - **Baza MySQL + `mediafiles`:** 3× dziennie o `02:00`, `12:00`, `18:00` (`BACKUP_SCHEDULE=0 2,12,18 * * *`, strefa `Europe/Warsaw`) w jednej spójnej turze ze wspólnym timestampem (`gzip -t` dla DB, retencja `30` dni; `mediafiles` montowane `:ro`, `tar -tzf`, retencja `14` dni).
+  - **Synchronizacja off-site (Google Drive):** o `02:15`, `12:15`, `18:15` (`GDRIVE_SYNC_SCHEDULE=15 2,12,18 * * *`) wysyła komplet (`baza-sql/`, `excele-ratunkowe/`, `mediafiles/` z `--checksum` i archiwum zmian `mediafiles-archiwum-zmian/YYYY-MM-DD_HHMM/`).
   - **Bezpiecznik dysku:** przed każdym przebiegiem skrypt sprawdza minimalny zapas miejsca (`BACKUP_MIN_FREE_GB=5`, dla mediów dodatkowo + rozmiar `mediafiles`).
-- Raz dziennie w nocy (`02:45` `Europe/Warsaw`) kontener `scheduler` generuje również paczkę ratunkową `.xlsx` (6 plików: 4 per zespół `lg`/`fr`/`tr`/`opiekun`, `mapa.xlsx` ze spłaszczoną mapą hali i listą stoisk oraz 1 plik zbiorczy `wszystkie-arkusze.xlsx`) do `/backups/exports/` (`EXPORT_RETENTION_DAYS=7`).
+- O `02:00`, `12:00` i `18:00` (`Europe/Warsaw`) kontener `scheduler` generuje również paczkę ratunkową `.xlsx` (6 plików: 4 per zespół `lg`/`fr`/`tr`/`opiekun`, `mapa.xlsx` ze spłaszczoną mapą hali i listą stoisk oraz 1 plik zbiorczy `wszystkie-arkusze.xlsx`), 10 map hali PNG oraz odświeża `media-curated/` w `/backups/exports/` (`EXPORT_RETENTION_DAYS=14`).
 - **Alerty e-mail (wyłącznie przy błędzie):** w razie niepowodzenia backupu lub eksportu `.xlsx` system wysyła powiadomienie przez SMTP na adres `Settings.system_admin_email` ustawiony w Django Admin.
 - Backupy na produkcji zapisywane są bezpośrednio do katalogu `./backups/paczki/` na VPS (montowanego jako `/backups` w kontenerach `backup` i `scheduler`), dzięki czemu można je pobierać bezpośrednio przez SFTP, jednak do czasu wdrożenia automatycznego off-site nie mogą być traktowane jako jedyne źródło odtwarzania.
 

@@ -59,27 +59,26 @@ BACKEND_BASE_URL=http://localhost:8000
 API_URL=http://localhost:8000
 
 # DATABASE & MEDIA BACKUP CONFIGURATION
-BACKUP_SCHEDULE=0 */6 * * *
+BACKUP_SCHEDULE=0 2,12,18 * * *
 BACKUP_RETENTION_DAYS=30
 MEDIA_BACKUP_ENABLED=true
-MEDIA_BACKUP_SCHEDULE=30 2 * * *
 MEDIA_BACKUP_RETENTION_DAYS=14
 BACKUP_MIN_FREE_GB=5
 BACKUP_ON_START=false
 TZ=Europe/Warsaw
 # BACKUP_ALERT_EMAIL=
 
-# Nightly emergency .xlsx & PNG map export (5 sheet files + map .xlsx + 10 PNG maps, Europe/Warsaw)
+# Scheduled emergency .xlsx & PNG map export (5 sheet files + map .xlsx + 10 PNG maps, Europe/Warsaw)
 EMERGENCY_EXPORT_ENABLED=true
-EMERGENCY_EXPORT_HOUR=2
-EMERGENCY_EXPORT_MINUTE=45
-EXPORT_RETENTION_DAYS=7
+EMERGENCY_EXPORT_HOURS=2,12,18
+EMERGENCY_EXPORT_MINUTE=0
+EXPORT_RETENTION_DAYS=14
 
 # Google Drive off-site sync via rclone (Service Account JSON in ./backups/secrets/gdrive-sa.json)
 GDRIVE_SYNC_ENABLED=false
 GDRIVE_SHARED_DRIVE_ID=
 GDRIVE_SERVICE_ACCOUNT_FILE=/secrets/gdrive-sa.json
-GDRIVE_EXPORTS_SYNC_SCHEDULE=5 3 * * *
+GDRIVE_SYNC_SCHEDULE=15 2,12,18 * * *
 GDRIVE_MEDIA_ARCHIVE_RETENTION_DAYS=30
 
 # Invitation expiry reminder scheduler
@@ -224,15 +223,15 @@ STRAPI_API_TOKEN=
 
 ### `BACKUP_SCHEDULE`
 - **Gdzie**: `backup`.
-- **Po co**: harmonogram crona backupów bazy MySQL (domyślnie `0 */6 * * *` — co 6 godzin).
+- **Po co**: harmonogram crona spójnego backupu bazy MySQL i `mediafiles` (domyślnie `0 2,12,18 * * *` — o `02:00`, `12:00` i `18:00` czasu `Europe/Warsaw`).
 
 ### `BACKUP_RETENTION_DAYS`
 - **Gdzie**: `backup`, `scheduler`.
 - **Po co**: liczba dni retencji dumpów MySQL oraz paczek tagowanych (`pre-deploy`, `pre-restore`; domyślnie `30`).
 
-### `MEDIA_BACKUP_ENABLED` / `MEDIA_BACKUP_SCHEDULE` / `MEDIA_BACKUP_RETENTION_DAYS`
+### `MEDIA_BACKUP_ENABLED` / `MEDIA_BACKUP_RETENTION_DAYS`
 - **Gdzie**: `backup`.
-- **Po co**: włączenie i harmonogram nocnego backupu `mediafiles` (domyślnie `true`, `30 2 * * *`, retencja `14` dni).
+- **Po co**: włączenie dołączania archiwum `mediafiles` do każdego backupu z harmonogramu `BACKUP_SCHEDULE` (domyślnie `true`, retencja `14` dni).
 
 ### `BACKUP_MIN_FREE_GB`
 - **Gdzie**: `backup`.
@@ -250,17 +249,17 @@ STRAPI_API_TOKEN=
 - **Gdzie**: `backup`.
 - **Po co**: strefa czasowa używana przez harmonogram backupów (domyślnie `Europe/Warsaw`).
 
-### `EMERGENCY_EXPORT_ENABLED` / `EMERGENCY_EXPORT_HOUR` / `EMERGENCY_EXPORT_MINUTE` / `EXPORT_RETENTION_DAYS`
+### `EMERGENCY_EXPORT_ENABLED` / `EMERGENCY_EXPORT_HOURS` / `EMERGENCY_EXPORT_MINUTE` / `EXPORT_RETENTION_DAYS`
 - **Gdzie**: `scheduler`.
-- **Po co**: nocny eksport 6 plików `.xlsx` (`lg`, `fr`, `tr`, `opiekun`, `mapa`, `wszystkie-arkusze`) oraz podfolderu `mapy/` z 10 widokami mapy hali `.png` do `/backups/exports/` według zegara `Europe/Warsaw` (domyślnie `true`, `2:45`, retencja `7` dni).
+- **Po co**: cykliczny eksport 6 plików `.xlsx` (`lg`, `fr`, `tr`, `opiekun`, `mapa`, `wszystkie-arkusze`), podfolderu `mapy/` z 10 widokami mapy hali `.png` do `/backups/exports/` oraz odświeżenie `/backups/media-curated` według zegara `Europe/Warsaw` (domyślnie `true`, godziny `2,12,18`, minuta `0`, retencja `14` dni).
 
 ### `GDRIVE_SYNC_ENABLED` / `GDRIVE_SHARED_DRIVE_ID` / `GDRIVE_SERVICE_ACCOUNT_FILE`
 - **Gdzie**: `backup`.
-- **Po co**: automatyczna wysyłka backupów przez `rclone` na Dysk współdzielony Google Drive (`baza-sql/`, `excele-ratunkowe/`, `mediafiles/` z podfolderem `mapy/` oraz wersjonowane `mediafiles-archiwum-zmian/`). Klucz JSON montuje się w `./backups/secrets/gdrive-sa.json:/secrets/gdrive-sa.json:ro` (katalog `./backups/secrets:/secrets:ro`).
+- **Po co**: automatyczna wysyłka backupów przez `rclone` na Dysk współdzielony Google Drive (`baza-sql/`, `excele-ratunkowe/`, `mediafiles/` z podfolderem `mapy/` z `--checksum` oraz wersjonowane `mediafiles-archiwum-zmian/YYYY-MM-DD_HHMM/`). Klucz JSON montuje się w `./backups/secrets/gdrive-sa.json:/secrets/gdrive-sa.json:ro` (katalog `./backups/secrets:/secrets:ro`).
 
-### `GDRIVE_EXPORTS_SYNC_SCHEDULE` / `GDRIVE_MEDIA_ARCHIVE_RETENTION_DAYS`
+### `GDRIVE_SYNC_SCHEDULE` / `GDRIVE_MEDIA_ARCHIVE_RETENTION_DAYS`
 - **Gdzie**: `backup`.
-- **Po co**: harmonogram crona wysyłki nocnych eksportów `.xlsx` + mapek PNG na Drive (domyślnie `5 3 * * *`) oraz liczba dni trzymania starych wersji plików w `mediafiles-archiwum-zmian/` (domyślnie `30`).
+- **Po co**: harmonogram crona pełnej wysyłki na Drive (`sync_gdrive.sh --all`, domyślnie `15 2,12,18 * * *`) oraz liczba dni trzymania starych wersji plików w `mediafiles-archiwum-zmian/` (domyślnie `30`).
 
 ### `NOTIFICATIONS_HOUR`
 - **Gdzie**: `scheduler`.

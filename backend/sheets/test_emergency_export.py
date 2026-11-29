@@ -171,6 +171,21 @@ class EmergencyXlsxExportTests(TestCase):
             self.assertTrue(recent_untagged.exists())
             self.assertTrue(tagged_15d.exists())
 
+    def test_default_retention_keeps_10_days_and_prunes_16_days(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            now = datetime.now(WARSAW_TZ)
+
+            old_16d = root / (now - timedelta(days=16)).strftime('%Y%m%d_%H%M%S')
+            recent_10d = root / (now - timedelta(days=10)).strftime('%Y%m%d_%H%M%S')
+            old_16d.mkdir()
+            recent_10d.mkdir()
+
+            call_command('export_emergency_xlsx', output_dir=tmpdir)
+
+            self.assertFalse(old_16d.exists())
+            self.assertTrue(recent_10d.exists())
+
     def test_failure_sends_single_alert_email_to_system_admin_email(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             with mock.patch(

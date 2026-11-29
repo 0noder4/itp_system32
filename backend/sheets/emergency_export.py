@@ -1,4 +1,4 @@
-"""Nightly emergency .xlsx + PNG map export for all staff sheets (5 sheet files + map .xlsx + 10 PNG maps)."""
+"""Scheduled emergency .xlsx + PNG map export for all staff sheets (5 sheet files + map .xlsx + 10 PNG maps)."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -180,7 +180,7 @@ def _cleanup_old_exports(
 def export_emergency_xlsx(
     output_dir: str | Path,
     *,
-    retention_days: int = 7,
+    retention_days: int = 14,
     tagged_retention_days: int = 30,
     tag: str = '',
     curated_media_dir: str | Path | None = None,
@@ -254,7 +254,7 @@ def send_emergency_export_failure_alert(error: Exception, output_dir: str) -> bo
     timestamp = datetime.now(WARSAW_TZ).strftime('%Y-%m-%d %H:%M:%S %Z')
     tb = traceback.format_exc().strip()
     body_lines = [
-        'Automatyczny nocny eksport arkuszy .xlsx zakończył się błędem.',
+        'Automatyczny eksport arkuszy .xlsx zakończył się błędem.',
         '',
         f'Czas (Europe/Warsaw): {timestamp}',
         f'Katalog docelowy: {output_dir}',
@@ -264,7 +264,7 @@ def send_emergency_export_failure_alert(error: Exception, output_dir: str) -> bo
         body_lines.extend(['', 'Traceback:', tb])
 
     send_mail(
-        subject='[ITP BACKUP ALERT] Błąd nocnego eksportu .xlsx',
+        subject='[ITP BACKUP ALERT] Błąd eksportu .xlsx',
         message='\n'.join(body_lines),
         from_email=settings.DEFAULT_FROM_EMAIL,
         recipient_list=[recipient],

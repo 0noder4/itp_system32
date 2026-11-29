@@ -7,18 +7,32 @@ HOUR=$((10#$HOUR))
 MINUTE=$((10#$MINUTE))
 
 EXPORT_ENABLED="${EMERGENCY_EXPORT_ENABLED:-true}"
-EXPORT_HOUR="${EMERGENCY_EXPORT_HOUR:-2}"
-EXPORT_MINUTE="${EMERGENCY_EXPORT_MINUTE:-45}"
-EXPORT_HOUR=$((10#$EXPORT_HOUR))
+RAW_EXPORT_HOURS="${EMERGENCY_EXPORT_HOURS:-${EMERGENCY_EXPORT_HOUR:-2,12,18}}"
+EXPORT_MINUTE="${EMERGENCY_EXPORT_MINUTE:-0}"
 EXPORT_MINUTE=$((10#$EXPORT_MINUTE))
+
+EXPORT_HOURS_LIST=()
+EXPORT_SCHEDULE_DISPLAY=""
+IFS=',' read -ra _raw_hours <<< "${RAW_EXPORT_HOURS// /}"
+for _h in "${_raw_hours[@]}"; do
+  [ -z "$_h" ] && continue
+  _h_num=$((10#$_h))
+  EXPORT_HOURS_LIST+=("$_h_num")
+  _slot_fmt="$(printf '%02d:%02d' "$_h_num" "$EXPORT_MINUTE")"
+  if [ -n "$EXPORT_SCHEDULE_DISPLAY" ]; then
+    EXPORT_SCHEDULE_DISPLAY="${EXPORT_SCHEDULE_DISPLAY}, ${_slot_fmt}"
+  else
+    EXPORT_SCHEDULE_DISPLAY="${_slot_fmt}"
+  fi
+done
 
 echo "Notification scheduler started (Europe/Warsaw ${HOUR}:$(printf '%02d' "$MINUTE"))"
 if [ "$EXPORT_ENABLED" = "true" ]; then
-  echo "Emergency .xlsx export scheduled (Europe/Warsaw ${EXPORT_HOUR}:$(printf '%02d' "$EXPORT_MINUTE"))"
+  echo "Emergency .xlsx export scheduled (Europe/Warsaw ${EXPORT_SCHEDULE_DISPLAY})"
 fi
 
 last_run_date=""
-last_export_date=""
+last_export_slot=""
 
 while true; do
   current_hour=$(TZ=Europe/Warsaw date +%H)
@@ -44,11 +58,23 @@ while true; do
     fi
   fi
 
-  if [ "$EXPORT_ENABLED" = "true" ] && [ "$current_hour" -eq "$EXPORT_HOUR" ] && [ "$current_minute" -eq "$EXPORT_MINUTE" ] && [ "$last_export_date" != "$current_date" ]; then
-    last_export_date="$current_date"
-    echo "Running export_emergency_xlsx..."
-    if ! python manage.py export_emergency_xlsx; then
-      echo "WARNING: export_emergency_xlsx failed (email alert sent if configured)" >&2
+  if [ "$EXPORT_ENABLED" = "true" ] && [ "$current_minute" -eq "$EXPORT_MINUTE" ]; then
+    current_slot="${current_date}_${current_hour}:${current_minute}"
+    if [ "$last_export_slot" != "$current_slot" ]; then
+      should_export=0
+      for _h in "${EXPORT_HOURS_LIST[@]}"; do
+        if [ "$current_hour" -eq "$_h" ]; then
+          should_export=1
+          break
+        fi
+      done
+      if [ "$should_export" -eq 1 ]; then
+        last_export_slot="$current_slot"
+        echo "Running export_emergency_xlsx..."
+        if ! python manage.py export_emergency_xlsx; then
+          echo "WARNING: export_emergency_xlsx failed (email alert sent if configured)" >&2
+        fi
+      fi
     fi
   fi
 

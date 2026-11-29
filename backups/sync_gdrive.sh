@@ -227,6 +227,28 @@ run_rclone() {
     rclone "$@" "${RCLONE_COMMON_FLAGS[@]}" >> "$LOG_FILE" 2>&1
 }
 
+wait_for_active_export() {
+    local exports_root="${BACKUP_DIR}/exports"
+    local max_wait_iters=24
+    local waited=0
+
+    [[ -d "$exports_root" ]] || return 0
+    while compgen -G "${exports_root}/.tmp_*" >/dev/null; do
+        if [[ "$waited" -eq 0 ]]; then
+            log "Waiting for in-progress emergency export (.tmp_*) before Google Drive sync..."
+        fi
+        if [[ "$waited" -ge "$max_wait_iters" ]]; then
+            log "WARNING: Timed out waiting for active emergency export after 120s; continuing sync."
+            return 0
+        fi
+        sleep 5
+        waited=$((waited + 1))
+    done
+    if [[ "$waited" -gt 0 ]]; then
+        log "Active emergency export finished after $((waited * 5))s; proceeding with Google Drive sync."
+    fi
+}
+
 if [[ "$CHECK_ONLY" == "true" ]]; then
     CURRENT_STAGE="test-polaczenia"
     echo "Checking Google Shared Drive access (ID=${GDRIVE_SHARED_DRIVE_ID})..."
@@ -239,6 +261,11 @@ exec 8>/tmp/gdrive_sync.lock
 if ! flock -w 600 8; then
     log "ERROR: Timed out waiting for /tmp/gdrive_sync.lock"
     exit 1
+fi
+
+if [[ "$RUN_MEDIA" == "true" || "$RUN_EXPORTS" == "true" ]]; then
+    CURRENT_STAGE="oczekiwanie-na-eksport"
+    wait_for_active_export
 fi
 
 if [[ "$RUN_DB" == "true" ]]; then
@@ -282,18 +309,20 @@ if [[ "$RUN_MEDIA" == "true" ]]; then
     if [[ -z "$sync_source" ]]; then
         log "WARNING: No eligible mediafiles found in ${CURATED_MEDIA_DIR} or ${MEDIA_DIR}; skipping gdrive:mediafiles sync."
     else
-        archive_day=$(date +%Y-%m-%d)
-        log "Syncing ${sync_mode} mediafiles from ${sync_source} to gdrive:mediafiles (archive dir: mediafiles-archiwum-zmian/${archive_day})..."
+        archive_slot=$(date +%Y-%m-%d_%H%M)
+        log "Syncing ${sync_mode} mediafiles from ${sync_source} to gdrive:mediafiles (archive dir: mediafiles-archiwum-zmian/${archive_slot})..."
         if [[ "$sync_mode" == "curated" ]]; then
             run_rclone sync "$sync_source" "gdrive:mediafiles" \
+                --checksum \
                 --exclude "/mapy/**" \
-                --backup-dir "gdrive:mediafiles-archiwum-zmian/${archive_day}"
+                --backup-dir "gdrive:mediafiles-archiwum-zmian/${archive_slot}"
         else
             run_rclone sync "$sync_source" "gdrive:mediafiles" \
+                --checksum \
                 --exclude "/sheet_file_drafts/**" \
                 --exclude "/sheet_file_backups/**" \
                 --exclude "/mapy/**" \
-                --backup-dir "gdrive:mediafiles-archiwum-zmian/${archive_day}"
+                --backup-dir "gdrive:mediafiles-archiwum-zmian/${archive_slot}"
         fi
         log "Mediafiles synced to gdrive:mediafiles."
 
@@ -328,6 +357,7 @@ if [[ "$RUN_EXPORTS" == "true" ]]; then
             if [[ -d "${latest_full}/mapy" ]] && compgen -G "${latest_full}/mapy/*.png" >/dev/null; then
                 log "Syncing latest hall map PNGs to gdrive:mediafiles/mapy..."
                 run_rclone sync "${latest_full}/mapy" "gdrive:mediafiles/mapy" \
+                    --checksum \
                     --include "*.png"
             fi
             log "Emergency exports and maps synced to Google Drive."

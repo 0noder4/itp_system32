@@ -78,7 +78,7 @@ System składa się z usług działających w sieci `internal`:
 - Przeznaczenie:
   - o godzinie `NOTIFICATIONS_HOUR`:`NOTIFICATIONS_MINUTE` (zegar `Europe/Warsaw`) uruchamia `python manage.py send_invitation_expiry_reminders` oraz `python manage.py auto_reject_missing_fire_certs`,
   - przy niezerowym exit code **nie** oznacza dnia jako wykonanego i ponawia próbę, dopóki trwa ta sama minuta (co ~20 s),
-  - gdy `EMERGENCY_EXPORT_ENABLED=true`, o godzinie `EMERGENCY_EXPORT_HOUR`:`EMERGENCY_EXPORT_MINUTE` uruchamia `python manage.py export_emergency_xlsx` do `/backups/exports`.
+  - gdy `EMERGENCY_EXPORT_ENABLED=true`, o godzinach `EMERGENCY_EXPORT_HOURS`:`EMERGENCY_EXPORT_MINUTE` (domyślnie `02:00`, `12:00`, `18:00`) uruchamia `python manage.py export_emergency_xlsx` do `/backups/exports` oraz odświeża `/backups/media-curated`.
 - Zmienne kontenera: `SKIP_MIGRATIONS=true` i `SKIP_COLLECTSTATIC=true` (migracje wykonuje wyłącznie `backend`).
 - Wolumeny: `backups:/backups` (w `compose.yml`, razem z `./backend:/app`) lub `./backups/paczki:/backups` (w `compose.prod.yml`).
 
@@ -112,7 +112,7 @@ System składa się z usług działających w sieci `internal`:
 - Kontener: `${PROJECT_NAME}_backup`
 - Porty: brak portów wystawionych na hosta.
 - Przeznaczenie:
-  - wykonywanie cyklicznych backupów MySQL według `BACKUP_SCHEDULE` (z testem `gzip -t`) oraz nocnych kopii `mediafiles` (montowanych jako `:ro`, z testem `tar -tzf`),
+  - wykonywanie spójnych cyklicznych backupów MySQL + `mediafiles` według `BACKUP_SCHEDULE` (domyślnie `02:00`, `12:00`, `18:00`; `gzip -t` oraz `mediafiles` montowanych jako `:ro`, z testem `tar -tzf`) i pełnej synchronizacji na Google Drive według `GDRIVE_SYNC_SCHEDULE` (domyślnie `:15`),
   - sprawdzenie minimalnego zapasu miejsca na dysku (`BACKUP_MIN_FREE_GB`), utrzymywanie retencji i wysyłka alertu e-mail w razie błędu.
 - Wolumeny: `backups:/backups` (w `compose.yml`) lub `./backups/paczki:/backups` (w `compose.prod.yml`).
 

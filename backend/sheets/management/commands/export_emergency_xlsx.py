@@ -19,7 +19,7 @@ def _env_int(name: str, default: int) -> int:
 
 
 class Command(BaseCommand):
-    help = 'Export all staff sheets to nightly emergency .xlsx files and PNG hall map views.'
+    help = 'Export all staff sheets to emergency .xlsx files and PNG hall map views.'
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -30,8 +30,8 @@ class Command(BaseCommand):
         parser.add_argument(
             '--retention-days',
             type=int,
-            default=_env_int('EXPORT_RETENTION_DAYS', 7),
-            help='Retention days for regular nightly exports (default: 7).',
+            default=_env_int('EXPORT_RETENTION_DAYS', 14),
+            help='Retention days for regular scheduled exports (default: 14).',
         )
         parser.add_argument(
             '--tagged-retention-days',

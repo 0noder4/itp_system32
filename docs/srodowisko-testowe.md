@@ -76,7 +76,7 @@ docker compose exec backend python manage.py send_invitation_expiry_reminders
 docker compose exec backend python manage.py auto_reject_missing_fire_certs --dry-run
 ```
 
-Harmonogram automatyczny: usługa `scheduler` uruchamia codziennie `send_invitation_expiry_reminders` i `auto_reject_missing_fire_certs` o godzinie `NOTIFICATIONS_HOUR`:`NOTIFICATIONS_MINUTE` (zegar `Europe/Warsaw`), a w nocy o `EMERGENCY_EXPORT_HOUR`:`EMERGENCY_EXPORT_MINUTE` (domyślnie `2:45`) eksport ratunkowy `export_emergency_xlsx`. Konfiguracja progów dni i ważności linku: panel Django Admin -> Companies -> Ustawienia systemu -> Zaproszenia i przypomnienia (`0` wyłącza przypomnienia).
+Harmonogram automatyczny: usługa `scheduler` uruchamia codziennie `send_invitation_expiry_reminders` i `auto_reject_missing_fire_certs` o godzinie `NOTIFICATIONS_HOUR`:`NOTIFICATIONS_MINUTE` (zegar `Europe/Warsaw`), a o godzinach `EMERGENCY_EXPORT_HOURS`:`EMERGENCY_EXPORT_MINUTE` (domyślnie `02:00`, `12:00`, `18:00`) eksport ratunkowy `export_emergency_xlsx`. Konfiguracja progów dni i ważności linku: panel Django Admin -> Companies -> Ustawienia systemu -> Zaproszenia i przypomnienia (`0` wyłącza przypomnienia).
 
 Testy automatyczne backendu uruchomisz poleceniem:
 
