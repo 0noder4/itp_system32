@@ -465,7 +465,7 @@
     "pdfDownloadError": "Download Failed",
     "pdfDownloadErrorDescription": "Failed to download order summary PDF. Please try again.",
     "map": {
-      "title": "Great Hall Stand Map — Main Building",
+      "title": "Main Hall Stand Map — Main Building",
       "description": "The main entrance is at the bottom center of the map.",
       "day1": "Day 1",
       "day2": "Day 2",
@@ -907,7 +907,7 @@
     },
     "map": {
       "title": "Map",
-      "description": "Floor plan of the Main Building Great Hall (Wielka Aula). The main entrance is at the bottom center of the map. Stand assignments by day.",
+      "description": "Floor plan of the Main Building Main Hall (Duża Aula). The main entrance is at the bottom center of the map. Stand assignments by day.",
       "day1": "Day 1",
       "day2": "Day 2",
       "download": "Download map",

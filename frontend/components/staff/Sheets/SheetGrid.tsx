@@ -38,6 +38,7 @@ import {
   sheetGroupColumnBg,
   sheetGroupHeaderBg,
   sheetGroupHeaderInk,
+  sheetGroupTooltip,
 } from "@/lib/sheets/groupColors";
 import { commentCountKey, targetFromRow } from "@/lib/sheets/comments";
 import { sheetPastelInk, sheetToneInk, toneBackground } from "@/lib/sheets/tones";
@@ -1213,7 +1214,7 @@ export const SheetGrid = React.forwardRef<SheetGridHandle, SheetGridProps>(funct
                             color: sheetGroupHeaderInk(),
                           })
                     }
-                    title={g.label}
+                    title={sheetGroupTooltip(g.label)}
                   >
                     {/* Only freeze the label text within the scrolling segment — never over frozen panes. */}
                     <span

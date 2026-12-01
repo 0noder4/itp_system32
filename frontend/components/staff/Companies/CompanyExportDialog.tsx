@@ -297,15 +297,15 @@ export function CompanyExportDialog({
         </Button>
       </DialogTrigger>
 
-      <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[560px]">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t("companies.export.dialogTitle")}</DialogTitle>
           <DialogDescription>
             {t("companies.export.dialogDescription")}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
           {/* Formats */}
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">
@@ -682,7 +682,7 @@ export function CompanyExportDialog({
           )}
         </div>
 
-        <DialogFooter className="items-center gap-2 sm:justify-between sm:space-x-0">
+        <DialogFooter className="shrink-0 items-center gap-2 sm:justify-between sm:space-x-0">
           <span className="text-xs sm:text-sm text-muted-foreground">
             {t("companies.export.targetCount", {
               count: targetCompanyIds.length,

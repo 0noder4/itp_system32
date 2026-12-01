@@ -465,7 +465,7 @@
     "pdfDownloadError": "Błąd pobierania",
     "pdfDownloadErrorDescription": "Nie udało się pobrać podsumowania zamówienia PDF. Proszę spróbować ponownie.",
     "map": {
-      "title": "Mapa stoisk Wielkiej Auli Gmachu Głównego",
+      "title": "Mapa stoisk Dużej Auli Gmachu Głównego",
       "description": "Główne wejście jest na dole na środku mapy.",
       "day1": "Dzień 1",
       "day2": "Dzień 2",
@@ -907,7 +907,7 @@
     },
     "map": {
       "title": "Mapa",
-      "description": "Plan Wielkiej Auli Gmachu Głównego. Główne wejście jest na dole na środku mapy. Przypisania stoisk według dnia.",
+      "description": "Plan Dużej Auli Gmachu Głównego. Główne wejście jest na dole na środku mapy. Przypisania stoisk według dnia.",
       "day1": "Dzień 1",
       "day2": "Dzień 2",
       "download": "Pobierz mapę",

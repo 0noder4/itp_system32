@@ -477,13 +477,13 @@ export function SheetExportDialog({
           {t("sheets.export.button")}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90vh] max-w-md flex-col overflow-hidden">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t("sheets.export.title")}</DialogTitle>
           <DialogDescription>{t("sheets.export.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
           <section className="space-y-2">
             <h3 className="text-sm font-medium">{t("sheets.export.formats")}</h3>
             <div className="space-y-1 rounded border p-2 text-sm">
@@ -590,7 +590,7 @@ export function SheetExportDialog({
           </section>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>
             {t("common.cancel")}
           </Button>

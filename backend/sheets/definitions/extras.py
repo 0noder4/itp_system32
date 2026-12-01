@@ -42,7 +42,7 @@ GROUP_MAIL2 = 'MAIL #2'
 GROUP_MAIL3 = 'MAIL #3'
 GROUP_MAIL4 = 'MAIL #4'
 GROUP_MAIL5 = 'MAIL #5'
-GROUP_FINAL = 'FINAŁ NZS'
+GROUP_FINAL = 'FINAŁ BIURO NZS'
 GROUP_WELCOME = 'WELCOME PACKI'
 GROUP_STAFF = 'OBIADY BEŚCIAKÓW'
 
@@ -398,7 +398,7 @@ FINAL_D1_AM = _check(
 FINAL_D1_PM = _check(
     'final.protocol_d1_pm', 'Protokół zdania\npopołudnie, dzień 1', GROUP_FINAL, width=160,
     tone=TONE_DAY1, by_day=False,
-    help='Podpisany protokół zdawczy popołudniu pierwszego dnia targów.',
+    help='Podpisany protokół zdawczy po południu pierwszego dnia targów.',
 )
 FINAL_D2_AM = _check(
     'final.protocol_d2_am', 'Protokół odbioru\nrano, dzień 2', GROUP_FINAL, width=150,
@@ -408,7 +408,7 @@ FINAL_D2_AM = _check(
 FINAL_D2_PM = _check(
     'final.protocol_d2_pm', 'Protokół zdania\npopołudnie, dzień 2', GROUP_FINAL, width=160,
     tone=TONE_DAY2, by_day=False,
-    help='Podpisany protokół zdawczy popołudniu drugiego dnia targów.',
+    help='Podpisany protokół zdawczy po południu drugiego dnia targów.',
 )
 
 WELCOME_LUNCH_SUM = ColumnDef(

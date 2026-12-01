@@ -1318,6 +1318,8 @@ class OpiekunKrok3Tests(SheetsApiBase):
         self.assertIn('care.logo_approved', cols)
         self.assertLess(keys.index('mail1.logo_check'), keys.index('care.logo_approved'))
         self.assertIn('odebrała welcome pack', cols['final.welcome_handed']['help'])
+        self.assertEqual(cols['final.welcome_handed']['group'], 'FINAŁ BIURO NZS')
+        self.assertIn('po południu', cols['final.protocol_d1_pm']['help'])
         self.assertIn('data oraz nazwa firmy', cols['care.fire_cert_checked']['help'])
         saved = self.patch(self.opiekun, [
             {'company_id': self.partner.id, 'column_key': 'care.fire_cert_checked', 'value': True, 'base': False},

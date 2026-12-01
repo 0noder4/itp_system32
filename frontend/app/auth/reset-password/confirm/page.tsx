@@ -29,7 +29,7 @@ import { apiClient } from "@/lib/api";
 import { useTranslation, useLanguage } from "@/lib/i18n";
 import { LanguageSelector } from "@/components/layout/LanguageSelector/LanguageSelector";
 import { ACCENT_COLOR } from "@/lib/colors";
-import Image from "next/image";
+import { ItpLogo } from "@/components/layout/ItpLogo";
 
 type FormInput = {
   password: string;
@@ -167,17 +167,8 @@ function ResetPasswordConfirmForm() {
       <div className="flex min-h-[400px] items-center justify-center">
         <Card className="w-full sm:max-w-md">
           <CardHeader>
-            <div className="flex flex-col items-center gap-4 mb-2">
-              <div className="rounded-md px-3 py-2 dark:bg-white">
-                <Image
-                  src="/images/ITP_LOGO_horizontal_black.png"
-                  alt="ITP Logo"
-                  width={200}
-                  height={60}
-                  className="h-auto w-auto max-h-12 object-contain"
-                  priority
-                />
-              </div>
+            <div className="flex flex-col items-center py-2 mb-3">
+              <ItpLogo className="h-auto w-auto max-h-12 object-contain" priority />
             </div>
             <div className="flex items-center justify-between">
               <CardTitle>
@@ -230,17 +221,8 @@ function ResetPasswordConfirmForm() {
   return (
     <Card className="w-full sm:max-w-md">
       <CardHeader>
-        <div className="flex flex-col items-center gap-4 mb-2">
-          <div className="rounded-md px-3 py-2 dark:bg-white">
-            <Image
-              src="/images/ITP_LOGO_horizontal_black.png"
-              alt="ITP Logo"
-              width={200}
-              height={60}
-              className="h-auto w-auto max-h-12 object-contain"
-              priority
-            />
-          </div>
+        <div className="flex flex-col items-center py-2 mb-3">
+          <ItpLogo className="h-auto w-auto max-h-12 object-contain" priority />
         </div>
         <div className="flex items-center justify-between">
           <CardTitle>{t("auth.resetPasswordConfirm.title")}</CardTitle>

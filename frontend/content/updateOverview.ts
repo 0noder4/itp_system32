@@ -13,6 +13,23 @@ export type UpdateOverviewEntry = {
 
 export const updateOverviews: readonly UpdateOverviewEntry[] = [
   {
+    releaseDate: "2026-12-01",
+    highlights: [
+      "Logo ITP w trybie ciemnym: białe logo bezpośrednio na ciemnym tle (bez białego prostokąta) w pasku górnym i na stronach logowania, a także nieco wyższy pasek nawigacji zapewniający właściwe pole ochronne logotypu w obu motywach.",
+      "Mapa stoisk: poprawiona nazwa hali z „Wielkiej Auli” na „Dużą Aulę Gmachu Głównego” w panelu staff i wystawcy (również w wersji angielskiej: Main Hall).",
+      "Arkusze: podpowiedzi po najechaniu na nagłówki grup kolumn (opisy sekcji i Maili #1-#5) oraz zmiana nazwy sekcji „FINAŁ NZS” na „FINAŁ BIURO NZS”.",
+      "Okna eksportu i dialogi: stały nagłówek i stopka z przyciskami oraz przewijana treść w oknach eksportu (Panel FR i Arkusze), dzięki czemu formularze nie ucinają się na mniejszych ekranach.",
+      "Backupy i Google Drive: automatyczna synchronizacja 3 razy dziennie (02:00, 12:00, 18:00), arkusze XLSX z 14-dniową historią, 10 wariantów mapek PNG oraz uporządkowany katalog mediów firm z krótszymi nazwami plików.",
+    ],
+    worthChecking: [
+      "Pasek górny (jasny i ciemny motyw) oraz ekran logowania -> sprawdź białe logo ITP bez białej ramki i odstępy wokół logotypu.",
+      "Panel staff i Panel firmy -> Mapa -> sprawdź opis „Plan Dużej Auli Gmachu Głównego” (oraz w EN „Main Hall (Duża Aula)”).",
+      "Arkusze -> najedź kursorem na nagłówki grup (np. MAIL #1-#5, FINAŁ BIURO NZS) -> sprawdź podpowiedzi.",
+      "Panel FR -> Eksportuj oraz Arkusze -> Eksport -> sprawdź przewijanie treści i widoczny pasek z przyciskiem na dole okna.",
+      "Po zalogowaniu -> przegląd aktualizacji -> data 01.12.2026.",
+    ],
+  },
+  {
     releaseDate: "2026-11-23",
     highlights: [
       "Zaproszenia członków zespołu FR, LG i TR bezpośrednio z panelu FR (dla admina) oraz skrócone wpisywanie adresu Best — wystarczy sama nazwa przed @.",
@@ -179,23 +196,6 @@ export const updateOverviews: readonly UpdateOverviewEntry[] = [
       "Panel staff → zaproszenie → Anuluj → zaznacz „firma rezygnuje” → filtr statusu „Firma rezygnuje”.",
       "Panel staff → Mapa → włącz sync → przełącz dzień 1/2 → najedź na stoisko (dymek w pełni widoczny).",
       "Panel staff → po zalogowaniu → przegląd aktualizacji → data 01.11.2026.",
-    ],
-  },
-  {
-    releaseDate: "2026-10-26",
-    highlights: [
-      "Mapa stoisk jest edytowalna w panelu staff: łączenie i rozłączanie stoisk (4/6/8/12 m²) w torach A–F, z wariantami etykiet (np. B1a + B1b + B2) oraz ręcznym podziałem.",
-      "Dzień 2 domyślnie synchronizuje się z dniem 1 (można wyłączyć). Przy zajętym stoisku jest ostrzeżenie o konsultacji z opiekunem FR.",
-      "Przypisanie stoiska firmie ma mapę z zajętymi miejscami; nie da się zapisać numeru już zajętego przez inną firmę.",
-      "Firma widzi na mapie tylko swoje stoisko (layout z systemu, bez osobnych plików SVG).",
-      "Konto admina może przywrócić domyślną mapę (kasuje też przypisania stoisk) — z potwierdzeniem.",
-    ],
-    worthChecking: [
-      "Panel staff → Mapa → Edytuj mapę → zaznacz stoiska → Zmień podział / podział ręczny → sprawdź etykiety.",
-      "Panel staff → Mapa → odznacz synchronizację dnia 2 → zmień dzień 1 → sprawdź dzień 2.",
-      "Panel staff → firma → Edytuj stoisko → kliknij wolne miejsce na mapie → zapisz; spróbuj zajętego numeru.",
-      "Panel firmy → Mapa → własne stoisko podświetlone; bez stoisk innych firm.",
-      "Konto admin → Mapa → Przywróć domyślną → potwierdź.",
     ],
   },
 ];

@@ -1,12 +1,12 @@
 "use client";
 
 import React from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { getUserInfo, clearTokens, getUserRoute } from "@/lib/auth";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { ItpLogo } from "@/components/layout/ItpLogo";
 import { LanguageSelector } from "@/components/layout/LanguageSelector/LanguageSelector";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { HeaderUserCard } from "@/components/layout/HeaderUserCard";
@@ -58,7 +58,7 @@ export function Header({ navigationItems }: HeaderProps) {
       <div className="w-full flex flex-col">
         {/* Top row: Logo, Navigation, User Menu */}
         <div
-          className="w-full flex h-16 items-center justify-between px-6"
+          className="w-full flex h-[72px] items-center justify-between px-6"
           style={{ paddingRight: "calc(1.5rem + (100vw - 100%))" }}
         >
           {/* Logo */}
@@ -66,16 +66,7 @@ export function Header({ navigationItems }: HeaderProps) {
             href={getUserRoute(userInfo?.type || null)}
             className="flex items-center"
           >
-            <div className="rounded-md px-3 py-1.5 dark:bg-white">
-              <Image
-                src="/images/ITP_LOGO_horizontal_black.png"
-                alt="ITP Logo"
-                width={200}
-                height={60}
-                className="h-auto w-auto max-h-10 object-contain"
-                priority
-              />
-            </div>
+            <ItpLogo className="h-auto w-auto max-h-10 object-contain" priority />
           </Link>
 
           {/* Navigation - only shown if navigationItems are provided */}

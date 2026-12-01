@@ -1,6 +1,6 @@
 # Weryfikacja zgłoszeń użytkowników
 
-Data pierwszej weryfikacji: `2026-06-02`. Ostatnia aktualizacja: `2026-11-24`.
+Data pierwszej weryfikacji: `2026-06-02`. Ostatnia aktualizacja: `2026-12-01`.
 
 Dokument zbiera zgłoszenia i decyzje produktowe od startu projektu (w tym ustalenia ze spotkania 2026-08-13 i późniejszych przeglądów) oraz porównuje je z obecnym stanem kodu.
 
@@ -94,3 +94,17 @@ Skąd wziąć dostawcę AI:
 - **Google Gemini API:** bardzo tanie i szybkie modele z serii Flash, dobrze radzą sobie po polsku. Uwaga: na darmowym planie dane mogą służyć do trenowania modeli, więc przy danych firm trzeba włączyć płatny rozliczeniowo tier z alertem budżetowym.
 - **Mistral API:** dostawca z UE (prostsze tematy RODO) i niskie ceny lekkich modeli.
 - **Lokalny model (Ollama na VPS):** odpada przy obecnym serwerze bez GPU, bo na samym CPU działa za wolno i podnosi koszt hostingu bardziej niż API.
+
+### Dostarczalność maili systemowych (Outlook, Onet, DNS - Issue #18)
+
+Temat **do sprawdzenia i wdrożenia na kiedyś** (Issue #18 pozostaje otwarte jako punkt weryfikacji dostarczalności):
+
+- **Obecny stan (DNS `targipracy.org.pl`):** `MX` wskazuje na `best2.home.pl`, `SPF` to `v=spf1 a mx ~all` (softfail), a domena ma wildcard CNAME (`*.targipracy.org.pl -> targipracy.org.pl`). Przez wildcard zapytania o `_dmarc.targipracy.org.pl` oraz `*._domainkey.targipracy.org.pl` zwracają rekord SPF zamiast wpisów DMARC/DKIM, co w praktyce oznacza brak DKIM i brak poprawnego DMARC.
+- **Ryzyko po stronie dostawców:** po poprawce treści zaproszeń z #14 Gmail przy małym wolumenie zwykle dostarcza maile do Odebranych, natomiast Outlook / Microsoft 365 (w tym skrzynki firmowe wystawców) oraz Onet (`onet.pl`, `op.pl`, `vp.pl`) znacznie surowiej filtrują brak DKIM/DMARC i współdzieloną reputację IP z `home.pl`.
+- **Plan sprawdzenia i wdrożenia (poza kodem, panel `home.pl`):**
+  1. Włączyć podpisywanie **DKIM** dla `targipracy.org.pl` (albo przenieść wysyłkę transakcyjną na dedykowany SMTP, np. Postmark / Resend / Brevo / Amazon SES, jeśli pakiet na `home.pl` nie udostępnia DKIM).
+  2. Dodać jawny rekord TXT `_dmarc.targipracy.org.pl` (na start `v=DMARC1; p=none; rua=mailto:...`), który nadpisze wildcard CNAME.
+  3. Zweryfikować z nagłówków `Authentication-Results` wysłanego maila, czy wychodzący serwer SMTP `home.pl` daje `spf=pass` (jeśli nie, dopisać właściwy `include:` z `home.pl`).
+- **Pomysły do wdrożenia w kodzie backendu (opcjonalnie pod #18):**
+  1. Dodać `reply_to` (ogólny adres kontaktowy z `Settings`) w `EmailMultiAlternatives` (obecnie wysyłka idzie wyłącznie z `noreply@targipracy.org.pl` bez `Reply-To`).
+  2. Dopisać prostą komendę Django (management command) do testowej wysyłki kompletu typów maili (zaproszenie, przypomnienie, reset hasła, powiadomienie etapu) na podane testowe skrzynki Gmail, Outlook i Onet, żeby szybko sprawdzić folder docelowy (Odebrane vs Spam) i nagłówki `SPF/DKIM/DMARC`.
