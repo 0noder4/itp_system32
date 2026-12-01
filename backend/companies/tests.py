@@ -1456,12 +1456,25 @@ class FAQApiTests(TestCase):
         self.client.force_authenticate(self.exhibitor)
         items = self.client.get("/api/faq/").data
         answers_pl = "\n".join(item.get("answer_pl", "") for item in items)
+        answers_en = "\n".join(item.get("answer_en", "") for item in items)
         self.assertIn(
             "W przypadku własnej zabudowy / wyposażenia dużych gabarytów istnieje możliwość wjazdu na Plac od strony ul. Noakowskiego.",
             answers_pl,
         )
         self.assertNotIn("Wjazd na Plac odbywa się od strony ulicy Stanisława Noakowskiego.", answers_pl)
         self.assertIn("poniedziałek 8 marca wieczorem", answers_pl)
+        self.assertIn("numeru rejestracyjnego pojazdu", answers_pl)
+        self.assertIn(
+            "Bez wcześniejszego zgłoszenia wjazd samochodem na teren uczelni nie będzie możliwy.",
+            answers_pl,
+        )
+        self.assertIn("vehicle registration number", answers_en)
+        self.assertIn(
+            "Detailed information on locations and prices can be found in the answer to the question about parking prices.",
+            answers_en,
+        )
+        self.assertIn("12:00 PM - 3:00 PM", answers_en)
+        self.assertNotIn("free hot lunches", answers_en)
 
 
 class OrderSummaryPDFTests(TestCase):

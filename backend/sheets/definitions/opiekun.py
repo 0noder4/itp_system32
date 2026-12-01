@@ -248,7 +248,7 @@ OPIEKUN_SHEET = SheetDef(
             title='Obiady Beściaków',
             columns=(STAFF_NAME, STAFF_MEAL_NOTE, STAFF_MEAL_DAY1, STAFF_MEAL_DAY2),
             row_source=ROW_STAFF,
-            frozen_columns=1,
+            frozen_columns=0,
         ),
         _montage_tab(0),
         _montage_tab(1),

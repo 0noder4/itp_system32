@@ -449,12 +449,12 @@ STAFF_MEAL_NOTE = ColumnDef(
     help='Notatka przy osobie, np. że nie chce obiadu albo jest w core teamie.',
 )
 STAFF_MEAL_DAY1 = ColumnDef(
-    key='staff.meal.day1', label='Bon na obiad\ndzień 1', kind=KIND_BOOL, source=SOURCE_STAFF,
+    key='staff.meal.day1', label='Bon wydany\ndzień 1', kind=KIND_BOOL, source=SOURCE_STAFF,
     group=GROUP_STAFF, width=120, edit_roles=EDIT_CARE, aggregate='count_true',
     help='Zaznacz, gdy bon na obiad pierwszego dnia został wydany.',
 )
 STAFF_MEAL_DAY2 = ColumnDef(
-    key='staff.meal.day2', label='Bon na obiad\ndzień 2', kind=KIND_BOOL, source=SOURCE_STAFF,
+    key='staff.meal.day2', label='Bon wydany\ndzień 2', kind=KIND_BOOL, source=SOURCE_STAFF,
     group=GROUP_STAFF, width=120, edit_roles=EDIT_CARE, aggregate='count_true',
     help='Zaznacz, gdy bon na obiad drugiego dnia został wydany.',
 )

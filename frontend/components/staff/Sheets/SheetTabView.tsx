@@ -1025,7 +1025,7 @@ export function SheetTabView({
           {t("sheets.wrap")}
         </Button>
         )}
-        {!isMatrix && (
+        {!isMatrix && frozenColumns > 0 && (
         <Button
           type="button"
           size="sm"

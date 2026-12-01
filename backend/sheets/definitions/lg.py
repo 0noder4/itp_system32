@@ -10,6 +10,7 @@ from .common import (
     COMPANY_NAME,
     COMPANY_OPIEKUN,
     COMPANY_RESIGNED,
+    COMPANY_STATUS,
     STAND_DAY1,
     STAND_DAY2,
     STAND_SIZE,
@@ -173,7 +174,7 @@ LG_SHEET = SheetDef(
             key='wykladziny',
             title='Wykładziny',
             select_related=_STAND_SELECT,
-            columns=(*_PLACE, CARPET_CHOICE, CARPET_COLOR),
+            columns=(*_PLACE, COMPANY_STATUS, CARPET_CHOICE, CARPET_COLOR),
         ),
         TabDef(
             key='przyjazdy',

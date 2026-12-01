@@ -1289,9 +1289,14 @@ class OpiekunKrok3Tests(SheetsApiBase):
         self.assertEqual(StaffMeal.objects.get(user=self.opiekun).note, 'core team')
         own = self.as_user(self.opiekun).get(self.MEALS).data
         self.assertEqual(own['rows'][0]['cells']['staff.meal.note'], 'core team')
+        self.assertEqual(own['tab']['frozen_columns'], 0)
         self.assertEqual(
             next(col['label'] for col in own['columns'] if col['key'] == 'staff.meal.day1'),
-            'Bon na obiad\ndzień 1',
+            'Bon wydany\ndzień 1',
+        )
+        self.assertEqual(
+            next(col['label'] for col in own['columns'] if col['key'] == 'staff.meal.day2'),
+            'Bon wydany\ndzień 2',
         )
 
     def test_opiekun_sees_equipment_to_confirm_and_distinct_logo_checks(self):
@@ -1338,6 +1343,8 @@ class OpiekunKrok3Tests(SheetsApiBase):
         carpet = {
             col['key']: col for col in self.as_user(self.fr).get('/api/sheets/lg/wykladziny/').data['columns']
         }
+        self.assertIn('company.status', carpet)
+        self.assertEqual(carpet['company.status']['group'], 'STATUSY')
         self.assertIn('892', carpet['carpet.color']['help'])
         matrix = {
             col['key']: col for col in self.as_user(self.fr).get('/api/sheets/opiekun/montaz_1/').data['columns']

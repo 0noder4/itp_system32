@@ -588,7 +588,7 @@ class OrderSummaryPDFGenerator:
                 with PILImage.open(logo_path) as pil_img:
                     img_width, img_height = pil_img.size
                 if img_width > 0 and img_height > 0:
-                    logo_width = 4.8 * cm
+                    logo_width = 4.6 * cm
                     logo_height = logo_width * (float(img_height) / float(img_width))
                     logo = Image(logo_path, width=float(logo_width), height=float(logo_height))
                     logo.hAlign = 'RIGHT'
@@ -596,22 +596,23 @@ class OrderSummaryPDFGenerator:
             except Exception as exc:
                 logger.warning(f"Could not load logo image: {exc}")
 
-        masthead = Table([[left_flow, logo_flow]], colWidths=[12.8 * cm, 5.2 * cm])
+        masthead = Table([[left_flow, logo_flow]], colWidths=[12.4 * cm, 5.6 * cm])
         masthead.setStyle(TableStyle([
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
             ('ALIGN', (0, 0), (0, 0), 'LEFT'),
             ('ALIGN', (1, 0), (1, 0), 'RIGHT'),
             ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('LEFTPADDING', (1, 0), (1, 0), 14),
             ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-            ('TOPPADDING', (0, 0), (-1, -1), 0),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ('TOPPADDING', (0, 0), (-1, -1), 2),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
         ]))
         self.story.append(masthead)
         self.story.append(HRFlowable(
             width='100%',
             thickness=0.8,
             color=ACCENT_COLOR,
-            spaceBefore=2,
+            spaceBefore=4,
             spaceAfter=6,
         ))
 

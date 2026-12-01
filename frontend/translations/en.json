@@ -710,7 +710,6 @@
       "viewTerms": "View terms and conditions",
       "termsUnavailable": "Terms and conditions are not available yet. Please contact the organizer.",
       "termsDialogTitle": "Terms and Conditions Acceptance",
-      "termsDialogText": "By proceeding to save this form, you acknowledge that you have read, understood, and agree to be bound by the Terms and Conditions of the Engineering Job Fair. Your submission of this form constitutes your acceptance of all terms, conditions, and regulations set forth in the official Terms and Conditions document.",
       "termsDialogLegalNotice": "By clicking 'Accept and Save', you confirm that you have reviewed the Terms and Conditions and agree to comply with all provisions contained therein. This acceptance is legally binding and will be recorded as part of your application.",
       "acceptAndSave": "Accept and Save",
       "currentFile": "Current file",
@@ -811,7 +810,7 @@
         "ownConstruction": "Own Construction",
         "workshops": "Workshops",
         "support": "Support and Catering",
-        "pdiVenue": "PDI Venue"
+        "pdiVenue": "PDI Gala"
       },
       "general": {
         "location": {
@@ -830,11 +829,11 @@
       "logistics": {
         "unloading": {
           "question": "Where can I unload materials?",
-          "answer": "For unloading your vehicle, a short stop (5 min) is possible at the Main Building from Noakowskiego Street. For own stand construction or oversized equipment, vehicle access to the Square is possible from Noakowskiego Street."
+          "answer": "For unloading your vehicle, a short stop (5 min) is possible at the Main Building from Noakowskiego Street. For own stand construction or oversized equipment, vehicle access to the Square is possible from Noakowskiego Street. Vehicle entry onto the Warsaw University of Technology campus requires prior notification to your company supervisor or FR coordinator (logistics) and providing the vehicle registration number in advance so it can be included in the official access letter for university security. Without prior registration, vehicle entry onto campus will not be possible."
         },
         "parking": {
           "question": "Do you provide parking spaces?",
-          "answer": "We do not provide parking spaces. Paid parking lots are available near the Main Building of Warsaw University of Technology."
+          "answer": "We do not provide parking spaces. Paid parking lots are available near the Main Building of Warsaw University of Technology. Detailed information on locations and prices can be found in the answer to the question about parking prices."
         },
         "parkingPrices": {
           "question": "What are the parking prices in the area?",
@@ -862,7 +861,7 @@
         },
         "lunch": {
           "question": "Is lunch included in the package?",
-          "answer": "Yes, free hot lunches for each fair day are included according to your package (Exhibitor: 2/day, Partner: 6/day, Main Partner: 10/day; additional lunches can be purchased in the application form or during the fair through your supervisor). The welcome package will contain vouchers that can be exchanged for lunch at the Central Canteen of Warsaw University of Technology \"Bistro Chochelka\" (Rektorska 2). Scheduled lunch hours are 12:00–15:00."
+          "answer": "Yes, free lunches for each fair day are included according to your package (Exhibitor: 2/day, Partner: 6/day, Main Partner: 10/day; additional lunches can be purchased in the application form or during the fair through your supervisor). The welcome package will contain vouchers that can be exchanged for lunch at the Central Canteen of Warsaw University of Technology \"Bistro Chochelka\" (Rektorska 2). Scheduled lunch hours are 12:00 PM - 3:00 PM."
         },
         "coffee": {
           "question": "Will there be a coffee point available?",

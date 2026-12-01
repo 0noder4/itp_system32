@@ -710,7 +710,6 @@
       "viewTerms": "Zobacz regulamin",
       "termsUnavailable": "Regulamin nie jest jeszcze dostępny. Proszę skontaktować się z organizatorem.",
       "termsDialogTitle": "Akceptacja Regulaminu",
-      "termsDialogText": "Kontynuując zapisanie tego formularza, potwierdzają Państwo, że zapoznali się z Regulaminem Inżynierskich Targów Pracy, rozumieją jego treść i zobowiązują się do jego przestrzegania. Przesłanie tego formularza stanowi akceptację wszystkich warunków, postanowień i regulacji określonych w oficjalnym dokumencie Regulaminu.",
       "termsDialogLegalNotice": "Klikając „Akceptuj i Zapisz”, potwierdzają Państwo zapoznanie się z Regulaminem i zobowiązują się przestrzegać wszystkich zawartych w nim postanowień. Ta akceptacja jest prawnie wiążąca i zostanie odnotowana jako część Państwa zgłoszenia.",
       "acceptAndSave": "Akceptuj i Zapisz",
       "currentFile": "Aktualny plik",
@@ -830,7 +829,7 @@
       "logistics": {
         "unloading": {
           "question": "Gdzie można rozładować materiały?",
-          "answer": "W celu rozładunku samochodu możliwy jest krótki postój (5 min) przy Gmachu Głównym od strony ulicy Noakowskiego. W przypadku własnej zabudowy / wyposażenia dużych gabarytów istnieje możliwość wjazdu na Plac od strony ul. Noakowskiego."
+          "answer": "W celu rozładunku samochodu możliwy jest krótki postój (5 min) przy Gmachu Głównym od strony ulicy Noakowskiego. W przypadku własnej zabudowy / wyposażenia dużych gabarytów istnieje możliwość wjazdu na Plac od strony ul. Noakowskiego. Wjazd na teren Politechniki Warszawskiej wymaga wcześniejszego zgłoszenia opiekunowi firmy lub opiekunowi FR (logistyka) oraz podania numeru rejestracyjnego pojazdu, który jest wpisywany do pisma dla ochrony PW. Bez wcześniejszego zgłoszenia wjazd samochodem na teren uczelni nie będzie możliwy."
         },
         "parking": {
           "question": "Czy organizator zapewnia miejsca parkingowe?",

@@ -185,10 +185,19 @@ def _build_sheet_xml(
     if freeze_rows > 0 or freeze_cols > 0:
         top_left = f'{_col_name(freeze_cols)}{freeze_rows + 1}'
         body.append('<sheetViews><sheetView workbookViewId="0">')
-        body.append(
-            f'<pane xSplit="{freeze_cols}" ySplit="{freeze_rows}" '
-            f'topLeftCell="{top_left}" activePane="bottomRight" state="frozen"/>'
-        )
+        pane_attrs: list[str] = []
+        if freeze_cols > 0:
+            pane_attrs.append(f'xSplit="{freeze_cols}"')
+        if freeze_rows > 0:
+            pane_attrs.append(f'ySplit="{freeze_rows}"')
+        if freeze_rows > 0 and freeze_cols > 0:
+            active_pane = 'bottomRight'
+        elif freeze_rows > 0:
+            active_pane = 'bottomLeft'
+        else:
+            active_pane = 'topRight'
+        pane_attrs.extend([f'topLeftCell="{top_left}"', f'activePane="{active_pane}"', 'state="frozen"'])
+        body.append(f'<pane {" ".join(pane_attrs)}/>')
         body.append('</sheetView></sheetViews>')
 
     if col_widths:

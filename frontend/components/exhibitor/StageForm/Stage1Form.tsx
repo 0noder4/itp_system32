@@ -406,11 +406,8 @@ export function Stage1Form({
         <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{t("exhibitor.form.termsDialogTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("exhibitor.form.termsDialogText")}
-            </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 pt-4">
+          <div className="space-y-4">
             <CostSummaryBox summary={pendingCostSummary} highlightStage={1} />
             <div className="pt-2">
               {termsPdfUrl ? (
@@ -432,9 +429,9 @@ export function Stage1Form({
               )}
             </div>
             <div className="pt-4 border-t">
-              <p className="text-xs text-muted-foreground leading-relaxed">
+              <DialogDescription className="text-xs text-muted-foreground leading-relaxed">
                 {t("exhibitor.form.termsDialogLegalNotice")}
-              </p>
+              </DialogDescription>
             </div>
           </div>
           <DialogFooter className="gap-2 sm:gap-0">

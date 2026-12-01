@@ -13,6 +13,23 @@ export type UpdateOverviewEntry = {
 
 export const updateOverviews: readonly UpdateOverviewEntry[] = [
   {
+    releaseDate: "2026-12-02",
+    highlights: [
+      "Przygotowanie do udostępnienia firmom: system został całościowo uporządkowany i dopracowany pod kątem startu rejestracji oraz codziennej pracy wystawców i zespołu.",
+      "FAQ dla wystawców: dopisano informację o konieczności wcześniejszego zgłoszenia wjazdu na teren PW (z numerem rejestracyjnym pojazdu do pisma dla ochrony), a także ujednolicono treści pomiędzy wersją polską i angielską.",
+      "Arkusze (LG -> Wykładziny): dodano kolumnę „Status firmy” (Główny Partner / Partner / Wystawca), aby od razu było widać, komu przysługuje wybór wykładziny.",
+      "Arkusze (Opiekun -> Obiady Beściaków): doprecyzowano nagłówki kolumn na „Bon wydany dzień 1” i „Bon wydany dzień 2” oraz wyłączono zbędne zamrożenie pierwszej kolumny.",
+      "Etap 1 i PDF zamówienia: uproszczono okno akceptacji regulaminu przed zapisem formularza oraz poprawiono odstępy i układ nagłówka w podsumowaniu PDF.",
+    ],
+    worthChecking: [
+      "Panel firmy / Panel staff -> FAQ -> sprawdź wpis o rozładunku i wjeździe na teren PW (PL i EN) oraz spójność odpowiedzi w obu językach.",
+      "Arkusze -> LG -> Wykładziny -> sprawdź kolumnę „Status firmy” przed wyborem wykładziny.",
+      "Arkusze -> Opiekun -> Obiady Beściaków -> sprawdź etykiety „Bon wydany dzień 1 / 2” i brak zablokowanej lewej kolumny.",
+      "Panel firmy -> Etap 1 -> kliknij zapisz/prześlij i sprawdź odświeżone okno akceptacji regulaminu oraz pobierz PDF podsumowania zamówienia.",
+      "Po zalogowaniu -> przegląd aktualizacji -> data 02.12.2026.",
+    ],
+  },
+  {
     releaseDate: "2026-12-01",
     highlights: [
       "Logo ITP w trybie ciemnym: białe logo bezpośrednio na ciemnym tle (bez białego prostokąta) w pasku górnym i na stronach logowania, a także nieco wyższy pasek nawigacji zapewniający właściwe pole ochronne logotypu w obu motywach.",
@@ -181,27 +198,6 @@ export const updateOverviews: readonly UpdateOverviewEntry[] = [
       "Panel staff → zaznacz firmę z zaakceptowanym etapem 4 → Eksportuj na stronę → porównaj podgląd z katalogiem na stronie → Wyślij.",
       "Podgląd eksportu → kliknij ofertę pracy → sprawdź treść i przycisk Aplikuj → Wróć do karty firmy.",
       "Panel staff → firma → akceptacja etapu 4 → dialog eksportu → Nie teraz / wyślij.",
-    ],
-  },
-  {
-    releaseDate: "2026-11-01",
-    highlights: [
-      "Etap 2 (partner / partner główny): wybór bezpłatnej wykładziny RIPS/WELUR z katalogu kolorów albo rezygnacja — w formularzu firmy, podglądzie staff i eksporcie CSV.",
-      "Obraz katalogu wykładzin wgrywa się w ustawieniach systemu (Django Admin) — bez przebudowy frontendu.",
-      "Etap 5: firma podaje planowaną godzinę przyjazdu na dzień 1 i 2 (montaż / rozładunek); widać to w podglądzie staff, PDF i eksporcie.",
-      "Obiady w etapie 5: stała ilość na każdy dzień targów — bez wyboru diety w systemie (dieta na miejscu w Chochelce).",
-      "Przy anulowaniu zaproszenia można oznaczyć „firma rezygnuje” (osobny status i filtr na liście firm / zaproszeń).",
-      "Mapa: przy synchronizacji obu dni nadal przełączysz zakładki dnia 1 i 2; dymek przy najechaniu na stoisko nie ucina się na krawędzi.",
-    ],
-    worthChecking: [
-      "Panel firmy (partner) → Etap 2 → Wykładzina → katalog / typ / kolor albo rezygnacja → zapisz szkic i prześlij.",
-      "Panel staff → firma partnerska → podgląd etapu 2 → sekcja wykładziny → Pokaż katalog; eksport CSV (kolumny wykładziny).",
-      "Django Admin → Settings → Documents → katalog wykładzin (obraz) → odśwież dialog w etapie 2.",
-      "Panel firmy → Etap 5 → godziny przyjazdu (obie listy) → obiady day1/day2 bez diety → prześlij / szkic.",
-      "Panel staff → firma → podgląd etapu 5 → godziny przyjazdu i ilości obiadów; eksport CSV / PDF.",
-      "Panel staff → zaproszenie → Anuluj → zaznacz „firma rezygnuje” → filtr statusu „Firma rezygnuje”.",
-      "Panel staff → Mapa → włącz sync → przełącz dzień 1/2 → najedź na stoisko (dymek w pełni widoczny).",
-      "Panel staff → po zalogowaniu → przegląd aktualizacji → data 01.11.2026.",
     ],
   },
 ];
