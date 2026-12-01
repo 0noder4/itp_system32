@@ -184,6 +184,7 @@
     },
     "invite": {
       "button": "Invite",
+      "tooltip": "Sends an email invitation to a new company or staff member (Guardian, FR, LG, TR).",
       "title": "Invite New Company",
       "description": "Send an invitation to a new company. They will receive an email with a registration link.",
       "opiekunTitle": "Invite guardian",
@@ -229,6 +230,7 @@
     },
     "export": {
       "button": "Export",
+      "tooltip": "Downloads selected company data as Excel (XLSX), CSV, or a ZIP archive of media and PDF files.",
       "dialogTitle": "Export Data & Files",
       "dialogDescription": "Choose file formats, company scope, and sections to download.",
       "formatsLabel": "Formats",
@@ -360,6 +362,7 @@
   },
   "reminders": {
     "title": "Send reminders",
+    "tooltip": "Sends reminder emails about completing a stage or an expiring invitation to selected rows.",
     "description": "Send reminder emails to selected companies or invitations.",
     "dialogTitle": "Send reminders manually",
     "dialogDescription": "Choose the reminder type and review the recipient list.",
@@ -1179,6 +1182,7 @@
     },
     "notifications": {
       "title": "Notifications",
+      "tooltip": "Notifications about @mentions and comments in sheets.",
       "empty": "No notifications.",
       "markAll": "Mark all as read"
     },

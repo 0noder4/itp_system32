@@ -32,6 +32,7 @@ from .service import (
     delete_staff_meal_guest,
     discard_drafts,
     parse_changes,
+    place_matrix_company,
     present_history_value,
     restore_form_overrides,
     staff_cell_history,
@@ -1099,3 +1100,42 @@ class StaffMealGuestDetailView(APIView):
         except SheetNotFoundError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_404_NOT_FOUND)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SheetMatrixPlaceView(APIView):
+    """POST .../matrix/ — place, reorder, move, or unassign a firm in montage matrix."""
+
+    permission_classes = [IsAuthenticated, HasAnyStaffRole]
+
+    def post(self, request, sheet_key, tab_key):
+        sheet, tab = _resolve(request.user, sheet_key, tab_key)
+        if tab is None:
+            return Response({'detail': 'Nie znaleziono arkusza.'}, status=status.HTTP_404_NOT_FOUND)
+        data = request.data if isinstance(request.data, dict) else {}
+        company_id = data.get('company_id')
+        if not isinstance(company_id, int) or isinstance(company_id, bool):
+            return Response(
+                {'errors': [{'detail': 'Wymagane prawidłowe company_id.'}]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        slot = data.get('slot')
+        if slot is not None and not isinstance(slot, str):
+            return Response(
+                {'errors': [{'detail': 'Nieprawidłowy slot montażu.'}]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target_index = data.get('target_index')
+        try:
+            payload = place_matrix_company(
+                sheet,
+                tab,
+                request.user,
+                company_id=company_id,
+                slot=slot,
+                target_index=target_index,
+            )
+        except SheetPermissionError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except SheetValidationError as exc:
+            return Response({'errors': exc.errors}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(payload)

@@ -11,6 +11,7 @@ import { getUserType } from "@/lib/auth";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -246,22 +247,31 @@ export function InvitationFormDialog({ onSuccess }: InvitationFormDialogProps) {
         if (!open) resetAll();
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          className="text-xs sm:text-sm whitespace-nowrap"
-          size="sm"
-          style={{ backgroundColor: STAFF_ACCENT_COLOR }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.backgroundColor = "#C84FA8";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.backgroundColor = STAFF_ACCENT_COLOR;
-          }}
-        >
-          <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {t("companies.invite.button")}
-        </Button>
-      </DialogTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex">
+            <DialogTrigger asChild>
+              <Button
+                className="text-xs sm:text-sm whitespace-nowrap"
+                size="sm"
+                style={{ backgroundColor: STAFF_ACCENT_COLOR }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.backgroundColor = "#C84FA8";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = STAFF_ACCENT_COLOR;
+                }}
+              >
+                <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {t("companies.invite.button")}
+              </Button>
+            </DialogTrigger>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="max-w-xs">
+          {t("companies.invite.tooltip")}
+        </TooltipContent>
+      </Tooltip>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
           <DialogTitle>{t(activeMeta.titleKey)}</DialogTitle>

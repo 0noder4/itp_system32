@@ -1146,17 +1146,13 @@ export function SheetTabView({
         </div>
         )}
       </div>
-      {isMatrix ? (
-        <p className="text-xs text-muted-foreground">
-          Pomarańczowy slot ma więcej niż 5 firm. Nadmiar i nierozpoznany slot są w kolumnie NO.
-        </p>
-      ) : (
-        showToneLegend && <SheetToneLegend />
+      {!isMatrix && showToneLegend && <SheetToneLegend />}
+      {!isMatrix && (
+        <div className="text-xs text-muted-foreground">
+          {t("sheets.rowCount", { shown: visibleRows.length, total: data.rows.length })}
+          {freezeEditing && <span className="ml-2">· {t("sheets.freezeEditHint")}</span>}
+        </div>
       )}
-      <div className="text-xs text-muted-foreground">
-        {t("sheets.rowCount", { shown: visibleRows.length, total: data.rows.length })}
-        {freezeEditing && !isMatrix && <span className="ml-2">· {t("sheets.freezeEditHint")}</span>}
-      </div>
       {!isMatrix && (
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
@@ -1183,7 +1179,11 @@ export function SheetTabView({
             sheetKey={sheetKey}
             tabKey={tabKey}
             commentCounts={data.comment_counts ?? {}}
+            searchQuery={search}
             onChanged={() => void mutate()}
+            onPayloadUpdated={(next) =>
+              void mutate({ ...next, fetchedAt: Date.now() }, { revalidate: false })
+            }
           />
         ) : (
         <SheetGrid

@@ -107,8 +107,7 @@ export type MatrixCandidateReason =
   | "missing_day"
   | "other_day"
   | "missing_slot"
-  | "bad_slot"
-  | "overflow";
+  | "bad_slot";
 
 export interface MatrixPlacement {
   company_id: number;
@@ -120,6 +119,7 @@ export interface MatrixPlacement {
   color: string;
   arrival_day: string | null;
   slot: string | null;
+  order?: number | null;
 }
 
 export interface MatrixCandidate extends MatrixPlacement {

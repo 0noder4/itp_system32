@@ -223,13 +223,22 @@ export default function Index() {
                 <CardDescription>{t("companies.description")}</CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <AccentActionButton
-                  disabled={selectedKeys.size === 0}
-                  onClick={() => setReminderDialogOpen(true)}
-                >
-                  <BellRing className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  {t("reminders.sendButton")}
-                </AccentActionButton>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="inline-flex">
+                      <AccentActionButton
+                        disabled={selectedKeys.size === 0}
+                        onClick={() => setReminderDialogOpen(true)}
+                      >
+                        <BellRing className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        {t("reminders.sendButton")}
+                      </AccentActionButton>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="max-w-xs">
+                    {t("reminders.tooltip")}
+                  </TooltipContent>
+                </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className="inline-flex">

@@ -1342,7 +1342,7 @@ class OpiekunKrok3Tests(SheetsApiBase):
         matrix = {
             col['key']: col for col in self.as_user(self.fr).get('/api/sheets/opiekun/montaz_1/').data['columns']
         }
-        self.assertIn('5 firm', matrix['matrix.slot.14-16']['help'])
+        self.assertNotIn('5 firm', matrix['matrix.slot.14-16']['help'])
         self.assertIn('Godzina odbioru', matrix['matrix.slot.14-16']['help'])
 
     def test_matrix_places_company_by_day_and_slot(self):
@@ -1380,18 +1380,20 @@ class OpiekunKrok3Tests(SheetsApiBase):
             for row in monday['rows']
             if row['cells']['matrix.slot.14-16']
         ]
-        self.assertEqual(len(slot), 5)
-        self.assertTrue(all('A' in text and 'A6' not in text for text in slot))
+        self.assertEqual(len(slot), 6)
+        self.assertTrue(any('A6' in text for text in slot))
         # Excel-style multiline: „Nazwa\nMarka - Rejestracja”
         self.assertTrue(all('\nVW - A' in text for text in slot))
         placed = monday['matrix']['placements']['14-16']
-        self.assertEqual(len(placed), 5)
+        self.assertEqual(len(placed), 6)
         self.assertTrue(all(item.get('color') and item.get('registration') for item in placed))
-        self.assertTrue(all(row['tones'].get('matrix.slot.14-16') == 'warn' for row in monday['rows']))
+        self.assertEqual(len(monday['rows']), 6)
+        self.assertEqual(monday['rows'][5]['cells']['matrix.pos'], '6')
+        self.assertTrue(all(not (row.get('tones') or {}).get('matrix.slot.14-16') for row in monday['rows']))
         no_text = ' '.join(
             row['cells']['matrix.slot.NO'] or '' for row in monday['rows']
         )
-        self.assertIn('A6', no_text)
+        self.assertNotIn('A6', no_text)
         self.assertIn('ObcySlot', no_text)
         self.assertNotIn('DrugiDzien', no_text)
         self.assertNotIn('BezZabudowy', no_text)
@@ -1425,6 +1427,138 @@ class OpiekunKrok3Tests(SheetsApiBase):
             {'company_id': -1, 'column_key': 'matrix.pos', 'value': 'x', 'base': '1'},
         ], url='/api/sheets/opiekun/montaz_1/cells/')
         self.assertEqual(readonly.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_matrix_place_reorder_and_unassign(self):
+        day1 = '2027-03-08'
+
+        def make_own(name, day=None, slot=None, opiekun=None):
+            company = Company.objects.create(
+                name=name,
+                email=f'{name}@e.com',
+                status='partner',
+                opiekun=opiekun,
+            )
+            StandDetails.objects.create(company=company, stand_type='self_construction')
+            if day is not None:
+                SheetCellValue.objects.create(company=company, column_key='care.arrival_day', value=day)
+            if slot is not None:
+                SheetCellValue.objects.create(company=company, column_key='care.slot', value=slot)
+            return company
+
+        firms = [make_own(f'Firma{i}') for i in range(1, 7)]
+        other_firm = make_own('PozaOpiekunem')
+        custom_no = make_own('Niestandardowa', day=day1, slot='rano')
+        empty_no = make_own('PustySlot', day=day1, slot=None)
+
+        matrix_url = '/api/sheets/opiekun/montaz_1/matrix/'
+
+        # Assign 6 firms to 14-16: all stay in 14-16 (no 5-firm cap).
+        for firm in firms:
+            res = self.as_user(self.fr).post(
+                matrix_url,
+                {'company_id': firm.id, 'slot': '14-16', 'target_index': None},
+                format='json',
+            )
+            self.assertEqual(res.status_code, 200, res.data)
+
+        names_14 = [item['name'] for item in res.data['matrix']['placements']['14-16']]
+        self.assertEqual(names_14, [f'Firma{i}' for i in range(1, 7)])
+        self.assertEqual(len(res.data['rows']), 6)
+
+        # Reorder within 14-16: move Firma6 (last) to index 0.
+        res = self.as_user(self.fr).post(
+            matrix_url,
+            {'company_id': firms[5].id, 'slot': '14-16', 'target_index': 0},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            [item['name'] for item in res.data['matrix']['placements']['14-16']],
+            ['Firma6', 'Firma1', 'Firma2', 'Firma3', 'Firma4', 'Firma5'],
+        )
+
+        # Move Firma6 (index 0) to index 2 and verify persisted order on GET.
+        res = self.as_user(self.fr).post(
+            matrix_url,
+            {'company_id': firms[5].id, 'slot': '14-16', 'target_index': 2},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        refreshed = self.as_user(self.fr).get('/api/sheets/opiekun/montaz_1/').data
+        self.assertEqual(
+            [item['name'] for item in refreshed['matrix']['placements']['14-16']],
+            ['Firma1', 'Firma2', 'Firma6', 'Firma3', 'Firma4', 'Firma5'],
+        )
+
+        # Move Firma2 from 14-16 to 16-18 at target_index 0.
+        res = self.as_user(self.fr).post(
+            matrix_url,
+            {'company_id': firms[1].id, 'slot': '16-18', 'target_index': 0},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            [item['name'] for item in res.data['matrix']['placements']['14-16']],
+            ['Firma1', 'Firma6', 'Firma3', 'Firma4', 'Firma5'],
+        )
+        self.assertEqual(
+            [item['name'] for item in res.data['matrix']['placements']['16-18']],
+            ['Firma2'],
+        )
+
+        # Reorder inside NO preserves custom slot text ('rano').
+        res = self.as_user(self.fr).post(
+            matrix_url,
+            {'company_id': custom_no.id, 'slot': 'NO', 'target_index': 1},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            [item['name'] for item in res.data['matrix']['placements']['NO']],
+            ['PustySlot', 'Niestandardowa'],
+        )
+        self.assertEqual(
+            SheetCellValue.objects.get(company=custom_no, column_key='care.slot').value,
+            'rano',
+        )
+        self.assertIsNone(
+            SheetCellValue.objects.filter(company=empty_no, column_key='care.slot').first(),
+        )
+
+        # Unassign Firma2 (drag back to "Do ustawienia").
+        res = self.as_user(self.fr).post(
+            matrix_url,
+            {'company_id': firms[1].id, 'slot': None, 'target_index': None},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['matrix']['placements']['16-18'], [])
+        candidate_ids = {c['company_id'] for c in res.data['matrix']['candidates']}
+        self.assertIn(firms[1].id, candidate_ids)
+        self.assertIsNone(
+            SheetCellValue.objects.get(company=firms[1], column_key='care.arrival_day').value,
+        )
+        self.assertIsNone(
+            SheetCellValue.objects.get(company=firms[1], column_key='care.slot').value,
+        )
+        self.assertTrue(
+            SheetCellChange.objects.filter(company=firms[1], column_key='care.slot').exists(),
+        )
+
+        # Validation & permission checks.
+        bad_tab = self.as_user(self.fr).post(
+            '/api/sheets/opiekun/glowny/matrix/',
+            {'company_id': firms[0].id, 'slot': '14-16'},
+            format='json',
+        )
+        self.assertEqual(bad_tab.status_code, status.HTTP_400_BAD_REQUEST)
+
+        forbidden_scope = self.as_user(self.opiekun).post(
+            matrix_url,
+            {'company_id': other_firm.id, 'slot': '14-16'},
+            format='json',
+        )
+        self.assertEqual(forbidden_scope.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_montage_dates_follow_settings_fair_days(self):
         settings_obj = Settings.get_settings()

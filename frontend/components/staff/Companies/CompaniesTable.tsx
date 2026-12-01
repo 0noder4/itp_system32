@@ -12,11 +12,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
   CompanyLanguageBadge,
   StatusBadges,
   TableRow as TableRowType,
@@ -257,28 +252,6 @@ export function CompaniesTable({
                     <TableCell className="text-xs sm:text-sm px-2 sm:px-4 whitespace-nowrap">{getCreatedAtCell(row)}</TableCell>
                   </TableRow>
                 );
-
-              if (row.type === "company") {
-                return (
-                  <Tooltip key={key}>
-                    <TooltipTrigger asChild>{tableRow}</TooltipTrigger>
-                    <TooltipContent>
-                      <p>{t("companies.viewDetails")}</p>
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              }
-
-              if (row.type === "invitation") {
-                return (
-                  <Tooltip key={key}>
-                    <TooltipTrigger asChild>{tableRow}</TooltipTrigger>
-                    <TooltipContent>
-                      <p>{t("companies.invitations.viewDetails")}</p>
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              }
 
               return tableRow;
             })}

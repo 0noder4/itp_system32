@@ -14,6 +14,7 @@ urlpatterns = [
     path('<slug:sheet_key>/layout/', views.SheetLayoutDefaultView.as_view(), name='sheet-layout'),
     path('<slug:sheet_key>/<slug:tab_key>/', views.SheetTabView.as_view(), name='sheet-tab'),
     path('<slug:sheet_key>/<slug:tab_key>/cells/', views.SheetCellsView.as_view(), name='sheet-cells'),
+    path('<slug:sheet_key>/<slug:tab_key>/matrix/', views.SheetMatrixPlaceView.as_view(), name='sheet-matrix-place'),
     path(
         '<slug:sheet_key>/<slug:tab_key>/cells/restore/',
         views.SheetCellsRestoreView.as_view(),

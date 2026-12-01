@@ -160,12 +160,11 @@ _MAIL_COLUMNS = (
 
 _SLOT_HELP = (
     'Firmy z własną zabudową, które tego dnia przyjeżdżają w tym przedziale. '
-    'W jednym przedziale najwyżej 5 firm. Dzień i slot wpisuje się na zakładce Główny. '
+    'Dzień i slot ustawia się tutaj albo na zakładce Główny. '
     'Odbiór zabudowy jest w kolumnach Kiedy odbiór i Godzina odbioru.'
 )
 _NO_SLOT_HELP = (
-    'Firma ma ten dzień montażu, ale slot jest pusty, spoza listy 14–16, 16–18, 18–20, 20–22, '
-    'albo w przedziale jest już 5 firm.'
+    'Firma ma ten dzień montażu, ale slot jest pusty albo spoza listy 14–16, 16–18, 18–20, 20–22.'
 )
 
 

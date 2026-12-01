@@ -184,6 +184,7 @@
     },
     "invite": {
       "button": "Zaproś",
+      "tooltip": "Wysyła zaproszenie e-mail do nowej firmy albo nowego członka zespołu (Opiekun, FR, LG, TR).",
       "title": "Zaproś nową firmę",
       "description": "Wyślij zaproszenie do nowej firmy. Otrzymają e-mail z linkiem rejestracyjnym.",
       "opiekunTitle": "Zaproś opiekuna",
@@ -229,6 +230,7 @@
     },
     "export": {
       "button": "Eksportuj",
+      "tooltip": "Pobiera dane wybranych firm do Excela (XLSX), CSV albo paczki ZIP z plikami i grafikami.",
       "dialogTitle": "Eksport danych i plików",
       "dialogDescription": "Wybierz formaty, zakres firm oraz sekcje do pobrania.",
       "formatsLabel": "Formaty",
@@ -360,6 +362,7 @@
   },
   "reminders": {
     "title": "Wyślij przypomnienia",
+    "tooltip": "Wysyła e-maile przypominające o uzupełnieniu etapu albo wygasającym zaproszeniu do zaznaczonych pozycji.",
     "description": "Wyślij e-maile przypominające do zaznaczonych firm lub zaproszeń.",
     "dialogTitle": "Wyślij przypomnienia ręcznie",
     "dialogDescription": "Wybierz typ przypomnienia i sprawdź listę odbiorców.",
@@ -1179,6 +1182,7 @@
     },
     "notifications": {
       "title": "Powiadomienia",
+      "tooltip": "Powiadomienia o wzmiankach (@) i komentarzach w arkuszach.",
       "empty": "Brak powiadomień.",
       "markAll": "Oznacz wszystkie jako przeczytane"
     },

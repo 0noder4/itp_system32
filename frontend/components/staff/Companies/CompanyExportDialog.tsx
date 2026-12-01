@@ -21,6 +21,7 @@ import {
 } from "@/lib/native-choice-styles";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -271,31 +272,40 @@ export function CompanyExportDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          size="sm"
-          disabled={allCompanyIds.length === 0}
-          className="text-xs sm:text-sm whitespace-nowrap"
-          style={{
-            backgroundColor:
-              allCompanyIds.length === 0 ? undefined : STAFF_ACCENT_COLOR,
-          }}
-          onMouseEnter={(e) => {
-            if (allCompanyIds.length > 0) {
-              e.currentTarget.style.backgroundColor = "#C84FA8";
-            }
-          }}
-          onMouseLeave={(e) => {
-            if (allCompanyIds.length > 0) {
-              e.currentTarget.style.backgroundColor = STAFF_ACCENT_COLOR;
-            }
-          }}
-        >
-          <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {t("companies.export.button")}
-        </Button>
-      </DialogTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex">
+            <DialogTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                disabled={allCompanyIds.length === 0}
+                className="text-xs sm:text-sm whitespace-nowrap"
+                style={{
+                  backgroundColor:
+                    allCompanyIds.length === 0 ? undefined : STAFF_ACCENT_COLOR,
+                }}
+                onMouseEnter={(e) => {
+                  if (allCompanyIds.length > 0) {
+                    e.currentTarget.style.backgroundColor = "#C84FA8";
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (allCompanyIds.length > 0) {
+                    e.currentTarget.style.backgroundColor = STAFF_ACCENT_COLOR;
+                  }
+                }}
+              >
+                <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {t("companies.export.button")}
+              </Button>
+            </DialogTrigger>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="max-w-xs">
+          {t("companies.export.tooltip")}
+        </TooltipContent>
+      </Tooltip>
 
       <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[560px]">
         <DialogHeader className="shrink-0">

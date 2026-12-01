@@ -52,7 +52,6 @@ DEFAULT_DAY2_DATE = date(2027, 3, 10)
 MONTAGE_DATES = (date(2027, 3, 8), date(2027, 3, 9), date(2027, 3, 10))
 ARRIVAL_SLOTS = ('14-16', '16-18', '18-20', '20-22')
 PICKUP_SLOTS = ('14-15', '15-16', '16-17', '17-18')
-SLOT_CAP = 5
 _WEEKDAY_PL = ('poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota', 'niedziela')
 _TONE_LABEL = {'na': 'nie dotyczy', 'warn': 'braki', 'ok': 'komplet'}
 
@@ -75,6 +74,7 @@ EDIT_LOGO = frozenset({STAFF_ROLE_OPIEKUN, STAFF_ROLE_LG})
 EDIT_LG = frozenset({STAFF_ROLE_LG})
 
 SLOT_KEY = 'care.slot'
+SLOT_ORDER_KEY = 'care.slot_order'
 
 
 def _slot_load(ctx: RowContext):
@@ -222,14 +222,14 @@ CARE_SLOT = _extra(
     SLOT_KEY, 'Slot przyjazdu', kind=KIND_SELECT, width=120, group=GROUP_BUILD,
     options=ARRIVAL_SLOT_OPTIONS,
     help=(
-        'Przedział 2 godziny: 14–16, 16–18, 18–20 albo 20–22. W jednym przedziale najwyżej 5 firm. '
+        'Przedział 2 godziny: 14–16, 16–18, 18–20 albo 20–22. '
         'Inny zapis zostaje w komórce, a na harmonogramie montażu trafia do kolumny Bez godziny.'
     ),
 )
 CARE_SLOT_LOAD = ColumnDef(
     key='care.slot_count', label='Firm w slocie', kind=KIND_NUMBER, source=SOURCE_COMPUTED,
-    group=GROUP_BUILD, width=110, getter=_slot_load, highlight='over_five',
-    help='Ile firm ma ten sam przedział godzin. Kolor ostrzega, gdy jest ich więcej niż 5.',
+    group=GROUP_BUILD, width=110, getter=_slot_load,
+    help='Ile firm ma ten sam przedział godzin.',
 )
 # Dawniej care.build_size = ręczne wymiary; wymiary są w stand.composition (formularz).
 CARE_COMPOSITION = _extra(

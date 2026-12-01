@@ -25,8 +25,8 @@ from .definitions.common import user_display
 from .mail_deadlines import decorate_mail_group, decorate_mail_help, mail_send_labels
 from .definitions.extras import (
     ARRIVAL_SLOTS,
-    SLOT_CAP,
     SLOT_KEY,
+    SLOT_ORDER_KEY,
     STAFF_MEAL_FIELDS,
     STAFF_NAME,
     matrix_fill_color,
@@ -1143,11 +1143,30 @@ def staff_cell_history(sheet: SheetDef, tab: TabDef, user, user_id: int, column_
     return entries[:60]
 
 
+def _matrix_order_value(raw_order: Any, day_iso: str, bucket: str) -> int | None:
+    if (
+        isinstance(raw_order, dict)
+        and raw_order.get('day') == day_iso
+        and raw_order.get('slot') == bucket
+        and isinstance(raw_order.get('pos'), int)
+        and not isinstance(raw_order.get('pos'), bool)
+    ):
+        return raw_order['pos']
+    return None
+
+
+def _matrix_sort_key(item: dict) -> tuple[int, int, str, int]:
+    order = item.get('order')
+    if isinstance(order, int) and not isinstance(order, bool):
+        return (0, order, item['name'].casefold(), item['company_id'])
+    return (1, 0, item['name'].casefold(), item['company_id'])
+
+
 def _build_matrix_payload(sheet: SheetDef, tab: TabDef, user) -> dict:
     """
     Read-only grid of own-build firms for one montage day.
     Placement is edited through the same care.arrival_day / care.slot extras as Główny
-    (frontend PATCHes that tab); matrix cells themselves stay non-editable.
+    (frontend PATCHes that tab or POSTs /matrix/); matrix cells themselves stay non-editable.
     """
     from .definitions.extras import CARE_ARRIVAL_DAY, CARE_SLOT
 
@@ -1155,7 +1174,7 @@ def _build_matrix_payload(sheet: SheetDef, tab: TabDef, user) -> dict:
     day_iso = montage_dates()[index].isoformat()
     columns = visible_columns(tab, user, sheet_key=sheet.key)
     companies = list(company_queryset(sheet, tab, user))
-    extra_keys = (SLOT_KEY, 'care.arrival_day', 'care.car_make', 'care.car_registration')
+    extra_keys = (SLOT_KEY, SLOT_ORDER_KEY, 'care.arrival_day', 'care.car_make', 'care.car_registration')
     stored: dict[int, dict] = {}
     if companies:
         for cell in SheetCellValue.objects.filter(
@@ -1164,7 +1183,7 @@ def _build_matrix_payload(sheet: SheetDef, tab: TabDef, user) -> dict:
         ):
             stored.setdefault(cell.company_id, {})[cell.column_key] = cell.value
 
-    def _entry(company: Company, extras: dict) -> dict:
+    def _entry(company: Company, extras: dict, bucket: str | None = None) -> dict:
         ctx = RowContext(company=company, extras=extras)
         make = extras.get('care.car_make')
         reg = extras.get('care.car_registration')
@@ -1181,6 +1200,7 @@ def _build_matrix_payload(sheet: SheetDef, tab: TabDef, user) -> dict:
                 if isinstance(extras.get(SLOT_KEY), str) and extras.get(SLOT_KEY).strip()
                 else None
             ),
+            'order': _matrix_order_value(extras.get(SLOT_ORDER_KEY), day_iso, bucket) if bucket else None,
         }
 
     buckets: dict[str, list[dict]] = {slot: [] for slot in ARRIVAL_SLOTS}
@@ -1193,63 +1213,54 @@ def _build_matrix_payload(sheet: SheetDef, tab: TabDef, user) -> dict:
         if not _own_build(ctx):
             continue
         own_build_total += 1
-        entry = _entry(company, extras)
-        arrival = entry['arrival_day']
-        slot_text = entry['slot'] or ''
+        arrival = extras.get('care.arrival_day') if isinstance(extras.get('care.arrival_day'), str) else None
+        slot_text = (
+            extras.get(SLOT_KEY).strip()
+            if isinstance(extras.get(SLOT_KEY), str) and extras.get(SLOT_KEY).strip()
+            else ''
+        )
         if arrival != day_iso:
+            entry = _entry(company, extras)
             reason = 'missing_day' if not arrival else 'other_day'
             candidates.append({**entry, 'reason': reason})
             continue
         if slot_text in ARRIVAL_SLOTS:
-            buckets[slot_text].append(entry)
+            buckets[slot_text].append(_entry(company, extras, bucket=slot_text))
         else:
+            entry = _entry(company, extras, bucket='NO')
             unmatched.append(entry)
             candidates.append({**entry, 'reason': 'bad_slot' if slot_text else 'missing_slot'})
 
-    kept: dict[str, list[dict]] = {}
-    overflow: list[dict] = []
-    over_capacity: dict[str, bool] = {}
-    for slot in ARRIVAL_SLOTS:
-        ordered = sorted(buckets[slot], key=lambda item: item['name'].casefold())
-        over_capacity[slot] = len(ordered) > SLOT_CAP
-        kept[slot] = ordered[:SLOT_CAP]
-        overflow.extend(ordered[SLOT_CAP:])
-    no_items = sorted(unmatched, key=lambda item: item['name'].casefold())
-    no_items.extend(overflow)
-    # Overflow from capped slots can still be reassigned from the candidate list.
-    for item in overflow:
-        candidates.append({**item, 'reason': 'overflow'})
+    kept = {
+        slot: sorted(buckets[slot], key=_matrix_sort_key)
+        for slot in ARRIVAL_SLOTS
+    }
+    no_items = sorted(unmatched, key=_matrix_sort_key)
 
-    height = max(SLOT_CAP, len(no_items))
+    height = max((len(items) for items in (*kept.values(), no_items)), default=0)
     rows = []
     cell_styles: dict[str, str] = {}
     for index_row in range(height):
         row_id = -(index_row + 1)
         cells: dict[str, Any] = {
-            'matrix.pos': str(index_row + 1) if index_row < SLOT_CAP else None,
+            'matrix.pos': str(index_row + 1),
         }
-        tones = {}
         for slot in ARRIVAL_SLOTS:
             key = f'matrix.slot.{slot}'
             item = kept[slot][index_row] if index_row < len(kept[slot]) else None
             cells[key] = item['label'] if item else None
             if item:
                 cell_styles[f'{row_id}|{key}'] = item['color']
-            if over_capacity[slot]:
-                tones[key] = 'warn'
         no_item = no_items[index_row] if index_row < len(no_items) else None
         cells['matrix.slot.NO'] = no_item['label'] if no_item else None
         if no_item:
             cell_styles[f'{row_id}|matrix.slot.NO'] = no_item['color']
-        row = {
+        rows.append({
             'company_id': row_id,
             'entity': 'matrix',
             'resigned': False,
             'cells': cells,
-        }
-        if tones:
-            row['tones'] = tones
-        rows.append(row)
+        })
 
     placements = {slot: kept[slot] for slot in ARRIVAL_SLOTS}
     placements['NO'] = no_items
@@ -1281,6 +1292,163 @@ def _build_matrix_payload(sheet: SheetDef, tab: TabDef, user) -> dict:
         },
         'generated_at': timezone.now().isoformat(),
     }
+
+
+def place_matrix_company(
+    sheet: SheetDef,
+    tab: TabDef,
+    user,
+    *,
+    company_id: int,
+    slot: str | None,
+    target_index: int | None = None,
+) -> dict:
+    """Place, reorder, move between slots, or unassign a company in a montage matrix tab."""
+    from .definitions.extras import CARE_ARRIVAL_DAY, CARE_SLOT
+
+    if tab.view != VIEW_MATRIX:
+        raise SheetValidationError([{'detail': 'Ta zakładka nie jest harmonogramem montażu.'}])
+    if not (CARE_SLOT.editable_by(user) and CARE_ARRIVAL_DAY.editable_by(user)):
+        raise SheetPermissionError('Brak uprawnień do edycji harmonogramu montażu.')
+    if slot is not None and slot != 'NO' and slot not in ARRIVAL_SLOTS:
+        raise SheetValidationError([{'detail': 'Nieprawidłowy slot montażu.'}])
+    if target_index is not None and (
+        not isinstance(target_index, int) or isinstance(target_index, bool) or target_index < 0
+    ):
+        raise SheetValidationError([{'detail': 'Nieprawidłowa pozycja w kolumnie.'}])
+
+    allowed_companies = list(company_queryset(sheet, tab, user))
+    allowed_by_id = {company.id: company for company in allowed_companies}
+    if company_id not in allowed_by_id:
+        raise SheetPermissionError('Brak dostępu do wybranej firmy.')
+
+    index = int(tab.key.rsplit('_', 1)[-1]) - 1
+    day_iso = montage_dates()[index].isoformat()
+    batch_id = uuid.uuid4()
+
+    with transaction.atomic():
+        target_company = Company.objects.select_for_update().get(id=company_id)
+        existing_cells = {
+            cell.column_key: cell
+            for cell in SheetCellValue.objects.select_for_update().filter(
+                company_id=company_id,
+                column_key__in=('care.arrival_day', SLOT_KEY, SLOT_ORDER_KEY),
+            )
+        }
+
+        def _upsert_cell(
+            company_obj: Company,
+            column_key: str,
+            new_val: Any,
+            col_def: ColumnDef | None = None,
+            existing_cell: SheetCellValue | None = None,
+        ) -> None:
+            cell = existing_cell
+            if cell is None:
+                cell = SheetCellValue.objects.select_for_update().filter(
+                    company_id=company_obj.id,
+                    column_key=column_key,
+                ).first()
+            old_val = cell.value if cell is not None else None
+            if col_def is not None:
+                changed = not values_equal(col_def, old_val, new_val)
+            else:
+                changed = old_val != new_val
+            if changed:
+                if cell is None:
+                    cell = SheetCellValue(company=company_obj, column_key=column_key)
+                cell.value = new_val
+                cell.updated_by = user
+                cell.save()
+                if col_def is not None:
+                    SheetCellChange.objects.create(
+                        company=company_obj,
+                        column_key=column_key,
+                        old_value=normalize_lenient(col_def, old_val),
+                        new_value=new_val,
+                        changed_by=user,
+                        batch_id=batch_id,
+                    )
+            if col_def is not None:
+                _resolve_proposal_comments(company_obj.id, col_def, new_val)
+
+        if slot is None:
+            _upsert_cell(target_company, 'care.arrival_day', None, CARE_ARRIVAL_DAY, existing_cells.get('care.arrival_day'))
+            _upsert_cell(target_company, SLOT_KEY, None, CARE_SLOT, existing_cells.get(SLOT_KEY))
+            _upsert_cell(target_company, SLOT_ORDER_KEY, None, None, existing_cells.get(SLOT_ORDER_KEY))
+        else:
+            cur_day_cell = existing_cells.get('care.arrival_day')
+            cur_slot_cell = existing_cells.get(SLOT_KEY)
+            cur_day = cur_day_cell.value if cur_day_cell is not None and isinstance(cur_day_cell.value, str) else None
+            cur_slot_raw = cur_slot_cell.value if cur_slot_cell is not None and isinstance(cur_slot_cell.value, str) else ''
+            cur_slot = cur_slot_raw.strip()
+
+            if slot in ARRIVAL_SLOTS:
+                bucket = slot
+                new_slot: str | None = slot
+            else:
+                bucket = 'NO'
+                # Reordering a firm in NO preserves custom non-standard slot text (e.g. 'rano').
+                if cur_day == day_iso and cur_slot and cur_slot not in ARRIVAL_SLOTS:
+                    new_slot = cur_slot_raw
+                else:
+                    new_slot = None
+
+            _upsert_cell(target_company, 'care.arrival_day', day_iso, CARE_ARRIVAL_DAY, cur_day_cell)
+            _upsert_cell(target_company, SLOT_KEY, new_slot, CARE_SLOT, cur_slot_cell)
+
+            allowed_ids = [c.id for c in allowed_companies]
+            stored: dict[int, dict[str, Any]] = {}
+            order_cells: dict[int, SheetCellValue] = {}
+            for cell in SheetCellValue.objects.select_for_update().filter(
+                company_id__in=allowed_ids,
+                column_key__in=(SLOT_KEY, 'care.arrival_day', SLOT_ORDER_KEY),
+            ):
+                stored.setdefault(cell.company_id, {})[cell.column_key] = cell.value
+                if cell.column_key == SLOT_ORDER_KEY:
+                    order_cells[cell.company_id] = cell
+
+            peers: list[dict] = []
+            for comp in allowed_companies:
+                if comp.id == company_id:
+                    continue
+                extras = stored.get(comp.id, {})
+                ctx = RowContext(company=comp, extras=extras)
+                if not _own_build(ctx):
+                    continue
+                arrival = extras.get('care.arrival_day') if isinstance(extras.get('care.arrival_day'), str) else None
+                if arrival != day_iso:
+                    continue
+                comp_slot = (
+                    extras.get(SLOT_KEY).strip()
+                    if isinstance(extras.get(SLOT_KEY), str) and extras.get(SLOT_KEY).strip()
+                    else ''
+                )
+                comp_bucket = comp_slot if comp_slot in ARRIVAL_SLOTS else 'NO'
+                if comp_bucket != bucket:
+                    continue
+                peers.append({
+                    'company_id': comp.id,
+                    'name': comp.name,
+                    'order': _matrix_order_value(extras.get(SLOT_ORDER_KEY), day_iso, bucket),
+                })
+
+            peers.sort(key=_matrix_sort_key)
+            ordered_ids = [item['company_id'] for item in peers]
+            insert_at = len(ordered_ids) if target_index is None else max(0, min(target_index, len(ordered_ids)))
+            ordered_ids.insert(insert_at, company_id)
+
+            for pos, cid in enumerate(ordered_ids):
+                new_order = {'day': day_iso, 'slot': bucket, 'pos': pos}
+                _upsert_cell(
+                    allowed_by_id[cid],
+                    SLOT_ORDER_KEY,
+                    new_order,
+                    None,
+                    order_cells.get(cid),
+                )
+
+    return _build_matrix_payload(sheet, tab, user)
 
 
 def _current_shown_value(
