@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -63,6 +66,29 @@ class TokenObtainPairLoginTests(TestCase):
         )
         response = self._post_token("duplicate@example.com")
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_login_updates_last_login(self):
+        self.assertIsNone(self.user.last_login)
+
+        response = self._post_token("Test Company")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertIsNotNone(self.user.last_login)
+
+        older_login = timezone.now() - timedelta(days=1)
+        User.objects.filter(pk=self.user.pk).update(last_login=older_login)
+
+        email_response = self._post_token("company@example.com")
+        self.assertEqual(email_response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertGreater(self.user.last_login, older_login)
+
+    def test_failed_login_does_not_update_last_login(self):
+        self.assertIsNone(self.user.last_login)
+        response = self._post_token("Test Company", password="wrong-password")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.last_login)
 
 
 class StaffRolesTests(TestCase):

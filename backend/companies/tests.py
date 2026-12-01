@@ -1039,6 +1039,32 @@ class CompanyEndpointsPermissionTests(TestCase):
         self.assertIn("perm-staff", names)
         self.assertNotIn("perm-tr2", names)
 
+    def test_company_detail_includes_representative_last_login(self):
+        self.client.force_authenticate(self.staff)
+        res = self.client.get(f"/api/company/{self.company.id}/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertIsNone(res.data["representative_last_login"])
+
+        anon_client = APIClient()
+        login_res = anon_client.post(
+            "/api/token/",
+            {"username": "Owner Co", "password": "x"},
+            format="json",
+        )
+        self.assertEqual(login_res.status_code, status.HTTP_200_OK)
+
+        res_after = self.client.get(f"/api/company/{self.company.id}/")
+        self.assertEqual(res_after.status_code, status.HTTP_200_OK)
+        self.assertIsInstance(res_after.data["representative_last_login"], str)
+        self.assertTrue(len(res_after.data["representative_last_login"]) > 0)
+
+        no_rep_company = Company.objects.create(
+            name="No Rep Co", email="norep@example.com", representative=None
+        )
+        no_rep_res = self.client.get(f"/api/company/{no_rep_company.id}/")
+        self.assertEqual(no_rep_res.status_code, status.HTTP_200_OK)
+        self.assertIsNone(no_rep_res.data["representative_last_login"])
+
 
 class StageValidationAndPrivacyRegressionTests(TestCase):
     def setUp(self):

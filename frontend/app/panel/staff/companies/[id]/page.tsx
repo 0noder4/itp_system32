@@ -242,6 +242,19 @@ export default function CompanyDetailPage() {
     );
   };
 
+  const formatDateTime = (dateString: string) => {
+    return new Date(dateString).toLocaleString(
+      locale === "pl" ? "pl-PL" : "en-US",
+      {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }
+    );
+  };
+
   const getStatusBadge = (status: string) => {
     const statusColors = {
       main: "", // Will use inline style with STAFF_ACCENT_COLOR
@@ -385,11 +398,29 @@ export default function CompanyDetailPage() {
                   {formatStandDisplay(company.day2_stand)}
                 </p>
               </div>
-              <div>
-                <p className="text-sm font-medium text-muted-foreground">
-                  {t("companies.table.createdAt")}
-                </p>
-                <p className="text-lg">{formatDate(company.created_at)}</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">
+                    {t("companies.table.createdAt")}
+                  </p>
+                  <p className="text-lg">{formatDate(company.created_at)}</p>
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">
+                    {t("staff.companyDetail.lastLogin")}
+                  </p>
+                  <p
+                    className={
+                      company.representative_last_login
+                        ? "text-lg"
+                        : "text-lg text-muted-foreground"
+                    }
+                  >
+                    {company.representative_last_login
+                      ? formatDateTime(company.representative_last_login)
+                      : t("staff.companyDetail.neverLoggedIn")}
+                  </p>
+                </div>
               </div>
               {canAccessOrderPdf && (
                 <div>

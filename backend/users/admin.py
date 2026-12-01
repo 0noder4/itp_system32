@@ -39,7 +39,7 @@ class UserAdmin(BaseUserAdmin):
     form = CustomUserChangeForm
     add_form = CustomUserCreationForm
     
-    list_display = ("username", "email", "first_name", "last_name", "type", "staff_roles_display", "language", "is_staff", "is_active")
+    list_display = ("username", "email", "first_name", "last_name", "type", "staff_roles_display", "language", "last_login", "is_staff", "is_active")
     list_filter = ("type", "language", "is_staff", "is_active", "is_superuser")
     
     fieldsets = (

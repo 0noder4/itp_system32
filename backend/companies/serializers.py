@@ -68,6 +68,7 @@ class CompanySerializer(serializers.ModelSerializer):
     representative_surname = serializers.SerializerMethodField()
     representative_phone_number = serializers.SerializerMethodField()
     representative_username = serializers.SerializerMethodField()
+    representative_last_login = serializers.SerializerMethodField()
     fr_resp = serializers.IntegerField(source='fr_resp.id', read_only=True, allow_null=True)
     fr_resp_name = serializers.SerializerMethodField()
     fr_resp_surname = serializers.SerializerMethodField()
@@ -91,7 +92,7 @@ class CompanySerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Company
-        fields = ("id", "name", "status", "email", "language", "planned_stand_size", "planned_days_count", "extra_cost", "extra_cost_description", "representative", "representative_name", "representative_surname", "representative_phone_number", "representative_username", "fr_resp", "fr_resp_name", "fr_resp_surname", "fr_resp_email", "fr_resp_phone_number", "fr_resp_username", "opiekun", "opiekun_name", "opiekun_surname", "opiekun_username", "day1_stand", "day2_stand", "completed_stages_count", "stage_1_completed", "stage_2_completed", "stage_3_completed", "stage_4_completed", "stage_5_completed", "stage_statuses", "created_at", "updated_at")
+        fields = ("id", "name", "status", "email", "language", "planned_stand_size", "planned_days_count", "extra_cost", "extra_cost_description", "representative", "representative_name", "representative_surname", "representative_phone_number", "representative_username", "representative_last_login", "fr_resp", "fr_resp_name", "fr_resp_surname", "fr_resp_email", "fr_resp_phone_number", "fr_resp_username", "opiekun", "opiekun_name", "opiekun_surname", "opiekun_username", "day1_stand", "day2_stand", "completed_stages_count", "stage_1_completed", "stage_2_completed", "stage_3_completed", "stage_4_completed", "stage_5_completed", "stage_statuses", "created_at", "updated_at")
     
     def get_representative_name(self, obj):
         if obj.representative:
@@ -111,6 +112,11 @@ class CompanySerializer(serializers.ModelSerializer):
     def get_representative_username(self, obj):
         if obj.representative:
             return obj.representative.username
+        return None
+
+    def get_representative_last_login(self, obj):
+        if obj.representative and obj.representative.last_login:
+            return serializers.DateTimeField().to_representation(obj.representative.last_login)
         return None
     
     def get_fr_resp_name(self, obj):

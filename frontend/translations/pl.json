@@ -946,7 +946,9 @@
       "notFound": "Nie znaleziono firmy",
       "orderSummary": "Podsumowanie zamówienia",
       "downloadOrderSummary": "Pobierz PDF",
-      "orderSummaryUnavailable": "Dostępne po akceptacji wszystkich etapów i przypisaniu stoiska"
+      "orderSummaryUnavailable": "Dostępne po akceptacji wszystkich etapów i przypisaniu stoiska",
+      "lastLogin": "Ostatnie logowanie",
+      "neverLoggedIn": "Brak logowania"
     },
     "invitationDetail": {
       "title": "Szczegóły zaproszenia",

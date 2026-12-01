@@ -14,6 +14,7 @@ export interface Company {
   representative_surname: string | null;
   representative_phone_number: string | null;
   representative_username: string | null;
+  representative_last_login?: string | null;
   fr_resp: number | null;
   fr_resp_name: string | null;
   fr_resp_surname: string | null;

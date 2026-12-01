@@ -22,6 +22,7 @@ export const updateOverviews: readonly UpdateOverviewEntry[] = [
       "Backupy i Google Drive: automatyczna synchronizacja 3 razy dziennie (02:00, 12:00, 18:00), arkusze XLSX z 14-dniową historią, 10 wariantów mapek PNG oraz uporządkowany katalog mediów firm z krótszymi nazwami plików.",
       "Harmonogram montażu (Opiekun -> Poniedziałek / Wtorek / Środa): usunięto limit 5 firm w slocie, dodano niezależne przewijanie każdej kolumny z jednym przyciskiem „+ przypisz” oraz przeciąganie firm myszką między kolumnami, w ramach kolumny (z zapisem kolejności) i z powrotem do panelu „Do ustawienia”.",
       "Panel FR i pasek górny: podpowiedzi przycisków (dzwonek powiadomień, Wyślij przypomnienia, Eksportuj na stronę, Eksportuj, Zaproś) pojawiają się z lekkim opóźnieniem (0,5 s) po najechaniu kursorem, a w tabeli firm usunięto rozpraszającą chmurkę „Zobacz szczegóły”.",
+      "Rejestrowanie ostatniego logowania: logowania przez aplikację (JWT) zapisują datę ostatniego logowania konta, a w szczegółach firmy (karta „Informacje o wystawcy”) oraz na liście użytkowników w panelu admina widoczna jest data i godzina ostatniego logowania firmy.",
     ],
     worthChecking: [
       "Pasek górny (jasny i ciemny motyw) oraz ekran logowania -> sprawdź białe logo ITP bez białej ramki i odstępy wokół logotypu.",
@@ -30,6 +31,7 @@ export const updateOverviews: readonly UpdateOverviewEntry[] = [
       "Arkusze -> Opiekun -> Poniedziałek / Wtorek / Środa -> przeciągnij firmę z „Do ustawienia” do kolumny, zmień kolejność w kolumnie, przenieś między kolumnami i cofnij z powrotem; sprawdź przycisk „+ przypisz” u dołu kolumny.",
       "Panel FR -> Eksportuj oraz Arkusze -> Eksport -> sprawdź przewijanie treści i widoczny pasek z przyciskiem na dole okna.",
       "Panel FR -> najedź na przyciski akcji i dzwonek w pasku górnym (podpowiedź po chwili) oraz na wiersz firmy (brak chmurki „Zobacz szczegóły”).",
+      "Panel FR -> Szczegóły firmy -> karta „Informacje o wystawcy” -> sprawdź pole „Ostatnie logowanie” obok daty wejścia do systemu (uzupełnia się przy kolejnych logowaniach firmy).",
       "Po zalogowaniu -> przegląd aktualizacji -> data 01.12.2026.",
     ],
   },

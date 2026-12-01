@@ -134,7 +134,7 @@ SIMPLE_JWT = {
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),     # Refresh token expires in 7 days
     'ROTATE_REFRESH_TOKENS': True,                   # Rotate refresh token on each refresh
     'BLACKLIST_AFTER_ROTATION': False,               # Don't blacklist old tokens (set to True if using TokenBlacklist)
-    'UPDATE_LAST_LOGIN': False,
+    'UPDATE_LAST_LOGIN': True,
     'ALGORITHM': 'HS256',
     'SIGNING_KEY': SECRET_KEY,
     'AUTH_HEADER_TYPES': ('Bearer',),

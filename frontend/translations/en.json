@@ -946,7 +946,9 @@
       "notFound": "Company not found",
       "orderSummary": "Order summary",
       "downloadOrderSummary": "Download PDF",
-      "orderSummaryUnavailable": "Available after all stages are accepted and a stand is assigned"
+      "orderSummaryUnavailable": "Available after all stages are accepted and a stand is assigned",
+      "lastLogin": "Last login",
+      "neverLoggedIn": "Never"
     },
     "invitationDetail": {
       "title": "Invitation Details",
