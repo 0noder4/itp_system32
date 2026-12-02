@@ -1,11 +1,12 @@
 "use client";
 
 import React from "react";
-import { Copy, Check, X } from "lucide-react";
+import { AlertTriangle, Copy, Check, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { CompanyInvitation } from "@/lib/types";
 import { useTranslation } from "@/lib/i18n";
 import { apiClient } from "@/lib/api";
+import { formatApiErrorMessage } from "@/lib/error-messages";
 import {
   Sheet,
   SheetContent,
@@ -49,6 +50,8 @@ export function InvitationDetailSheet({
   const [showCancelDialog, setShowCancelDialog] = React.useState(false);
   const [markAsResigned, setMarkAsResigned] = React.useState(false);
   const [isCancelling, setIsCancelling] = React.useState(false);
+  const [showDeleteDialog, setShowDeleteDialog] = React.useState(false);
+  const [isDeleting, setIsDeleting] = React.useState(false);
 
   const handleCopyLink = async () => {
     if (!invitation) return;
@@ -67,6 +70,7 @@ export function InvitationDetailSheet({
       setCopiedLink(false);
       setShowCancelDialog(false);
       setMarkAsResigned(false);
+      setShowDeleteDialog(false);
     }
     onOpenChange(isOpen);
   };
@@ -98,14 +102,40 @@ export function InvitationDetailSheet({
         onCancel();
       }
     } catch (error: any) {
-      const errorMessage =
-        error.response?.data?.detail ||
-        t("companies.invitations.cancel.errorDescription");
+      const errorMessage = formatApiErrorMessage(error, locale, {
+        fallback: t("companies.invitations.cancel.errorDescription"),
+      });
       toast.error(t("companies.invitations.cancel.error"), {
         description: errorMessage,
       });
     } finally {
       setIsCancelling(false);
+    }
+  };
+
+  const handleDeleteInvitation = async () => {
+    if (!invitation) return;
+
+    setIsDeleting(true);
+    try {
+      await apiClient.delete(`/api/invitation/${invitation.id}/`);
+      toast.success(t("companies.invitations.delete.success"), {
+        description: t("companies.invitations.delete.successDescription"),
+      });
+      setShowDeleteDialog(false);
+      onOpenChange(false);
+      if (onCancel) {
+        onCancel();
+      }
+    } catch (error: any) {
+      const errorMessage = formatApiErrorMessage(error, locale, {
+        fallback: t("companies.invitations.delete.errorDescription"),
+      });
+      toast.error(t("companies.invitations.delete.error"), {
+        description: errorMessage,
+      });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -116,6 +146,10 @@ export function InvitationDetailSheet({
     !invitation.is_accepted &&
     invitation.invitation_status !== "cancelled" &&
     invitation.invitation_status !== "resigned";
+  const canDelete =
+    !invitation.is_accepted &&
+    (invitation.invitation_status === "cancelled" ||
+      invitation.invitation_status === "resigned");
 
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
@@ -297,6 +331,20 @@ export function InvitationDetailSheet({
               </Button>
             </div>
           )}
+
+          {/* Delete Cancelled Invitation Button */}
+          {canDelete && (
+            <div className="pt-4 border-t">
+              <Button
+                variant="destructive"
+                onClick={() => setShowDeleteDialog(true)}
+                className="w-full"
+              >
+                <Trash2 className="h-4 w-4 mr-2" />
+                {t("companies.invitations.delete.button")}
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Cancel Confirmation Dialog */}
@@ -352,6 +400,44 @@ export function InvitationDetailSheet({
                 {isCancelling
                   ? t("common.loading")
                   : t("companies.invitations.cancel.confirmButton")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Permanent Delete Confirmation Dialog */}
+        <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {t("companies.invitations.delete.confirmTitle")}
+              </DialogTitle>
+              <DialogDescription>
+                {t("companies.invitations.delete.confirmMessage")}
+              </DialogDescription>
+            </DialogHeader>
+            {invitation.invitation_status === "resigned" && (
+              <div className="flex items-start gap-2 rounded-md border border-amber-300/80 bg-amber-100 p-3 text-sm text-amber-900 dark:border-amber-400/40 dark:bg-amber-500/20 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p>{t("companies.invitations.delete.resignedWarning")}</p>
+              </div>
+            )}
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => setShowDeleteDialog(false)}
+                disabled={isDeleting}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={handleDeleteInvitation}
+                disabled={isDeleting}
+              >
+                {isDeleting
+                  ? t("common.loading")
+                  : t("companies.invitations.delete.confirmButton")}
               </Button>
             </DialogFooter>
           </DialogContent>

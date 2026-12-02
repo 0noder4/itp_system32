@@ -333,6 +333,17 @@
         "alreadyAccepted": "Cannot cancel accepted invitation",
         "alreadyCancelled": "Invitation is already cancelled"
       },
+      "delete": {
+        "button": "Delete Invitation",
+        "confirmTitle": "Permanently Delete Invitation?",
+        "confirmMessage": "This cancelled invitation will be permanently deleted from the system. This action cannot be undone.",
+        "resignedWarning": "Warning: this invitation has the \"Company resigns\" status. Deleting it will remove the company's resignation record for logistics (including in sheets and totals).",
+        "confirmButton": "Yes, Delete Permanently",
+        "success": "Invitation deleted",
+        "successDescription": "The cancelled invitation has been permanently deleted.",
+        "error": "Failed to delete invitation",
+        "errorDescription": "An error occurred while deleting the invitation. Please try again."
+      },
       "table": {
         "id": "ID",
         "companyName": "Company Name",
@@ -511,6 +522,7 @@
       "invalidUrl": "Please enter a valid URL or email address",
       "saveSuccess": "Form saved successfully",
       "saveError": "Failed to save form. Please try again.",
+      "validationError": "Please fix the highlighted fields in the form.",
       "rejectionReason": "Revision required:",
       "pendingReviewMessage": "This stage is pending review and cannot be edited. Please wait for staff feedback.",
       "draftSavedMessage": "Draft saved. Use Submit when the stage is ready for review.",
@@ -672,6 +684,9 @@
       "catalogueDescriptionLink": "Catalogue",
       "catalogueDescriptionAfter": " tab) is a list of all exhibitors of the Engineering Job Fair. Take care of your company's visibility and submit an engaging company description and logo.",
       "uploadCatalogueLogo": "Upload Logo for Catalog",
+      "catalogueLogoHint": "Allowed formats: PNG, JPG, WEBP, SVG (max {maxMb} MB).",
+      "catalogueLogoInvalidFormat": "Unsupported file format. Allowed logo formats: PNG, JPG, WEBP, SVG.",
+      "catalogueLogoTooLarge": "Logo file is too large. Maximum size is {maxMb} MB.",
       "finalData": "Final Data",
       "needsParking": "We need parking access",
       "electricDevices": "Electric devices during fair",

@@ -25,6 +25,10 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { apiClient } from "@/lib/api";
+import {
+  formatApiErrorMessage,
+  localizeFieldError,
+} from "@/lib/error-messages";
 import { useTranslation, useLanguage } from "@/lib/i18n";
 import { LanguageSelector } from "@/components/layout/LanguageSelector/LanguageSelector";
 import { ACCENT_COLOR } from "@/lib/colors";
@@ -43,7 +47,7 @@ function RegisterForm() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
   const langParam = searchParams.get("lang");
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const { setLocale } = useLanguage();
 
   // Set language from URL parameter if provided
@@ -119,9 +123,9 @@ function RegisterForm() {
         });
         setInvitationInfo(response.data);
       } catch (error: any) {
-        const errorMessage =
-          error.response?.data?.detail ||
-          t("auth.register.invalidInvitationDescription");
+        const errorMessage = formatApiErrorMessage(error, locale, {
+          fallback: t("auth.register.invalidInvitationDescription"),
+        });
         toast.error(t("auth.register.invalidInvitation"), {
           description: errorMessage,
         });
@@ -156,12 +160,9 @@ function RegisterForm() {
       });
       router.push("/auth/login");
     } catch (error: any) {
-      // Handle validation errors from backend
       const errorData = error.response?.data;
-      let errorMessage = t("auth.register.errorDescription");
-      
-      if (errorData) {
-        // Map backend field names to frontend field names
+
+      if (errorData && typeof errorData === "object") {
         const fieldMapping: Record<string, keyof FormInput | "token"> = {
           password: "password",
           first_name: "name",
@@ -170,53 +171,20 @@ function RegisterForm() {
           token: "token",
         };
 
-        // Set errors on form fields
         Object.keys(errorData).forEach((backendField) => {
           const frontendField = fieldMapping[backendField];
           if (frontendField && frontendField !== "token") {
-            const fieldError = errorData[backendField];
-            let errorMsg: string;
-            
-            if (Array.isArray(fieldError)) {
-              errorMsg = fieldError[0];
-            } else if (typeof fieldError === "string") {
-              errorMsg = fieldError;
-            } else {
-              errorMsg = String(fieldError);
-            }
-
-            if (errorMsg) {
-              form.setError(frontendField, {
-                type: "server",
-                message: errorMsg,
-              });
-            }
+            form.setError(frontendField, {
+              type: "server",
+              message: localizeFieldError(errorData[backendField], locale),
+            });
           }
         });
-
-        // Extract error message for toast
-        if (errorData.password) {
-          const passwordErrors = errorData.password;
-          if (Array.isArray(passwordErrors)) {
-            errorMessage = passwordErrors.join(". ");
-          } else if (typeof passwordErrors === "string") {
-            errorMessage = passwordErrors;
-          }
-        } else if (errorData.detail) {
-          errorMessage = errorData.detail;
-        } else {
-          // Get first error from any field
-          const firstErrorField = Object.keys(errorData)[0];
-          if (firstErrorField) {
-            const firstError = errorData[firstErrorField];
-            if (Array.isArray(firstError)) {
-              errorMessage = firstError[0];
-            } else if (typeof firstError === "string") {
-              errorMessage = firstError;
-            }
-          }
-        }
       }
+
+      const errorMessage = formatApiErrorMessage(error, locale, {
+        fallback: t("auth.register.errorDescription"),
+      });
 
       toast.error(t("auth.register.error"), {
         description: errorMessage,

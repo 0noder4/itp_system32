@@ -2,8 +2,9 @@
 
 import React from "react";
 import { useParams, useRouter } from "next/navigation";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import { fetcher, apiClient } from "@/lib/api";
+import { formatApiErrorMessage } from "@/lib/error-messages";
 import { CompanyInvitation } from "@/lib/types";
 import { useTranslation } from "@/lib/i18n";
 import { Header } from "@/components/layout/Header";
@@ -18,7 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ArrowLeft, Mail, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Mail, Trash2, X } from "lucide-react";
 import { Copy, Check } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -32,6 +33,7 @@ export default function InvitationDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { t, locale } = useTranslation();
+  const { mutate } = useSWRConfig();
   const invitationId = params?.id ? parseInt(params.id as string) : null;
 
   const {
@@ -48,6 +50,8 @@ export default function InvitationDetailPage() {
   const [showCancelDialog, setShowCancelDialog] = React.useState(false);
   const [markAsResigned, setMarkAsResigned] = React.useState(false);
   const [isCancelling, setIsCancelling] = React.useState(false);
+  const [showDeleteDialog, setShowDeleteDialog] = React.useState(false);
+  const [isDeleting, setIsDeleting] = React.useState(false);
 
   const isLoading = isLoadingInvitation;
   const isError = !!invitationError;
@@ -99,14 +103,38 @@ export default function InvitationDetailPage() {
       setMarkAsResigned(false);
       mutateInvitation();
     } catch (error: any) {
-      const errorMessage =
-        error.response?.data?.detail ||
-        t("companies.invitations.cancel.errorDescription");
+      const errorMessage = formatApiErrorMessage(error, locale, {
+        fallback: t("companies.invitations.cancel.errorDescription"),
+      });
       toast.error(t("companies.invitations.cancel.error"), {
         description: errorMessage,
       });
     } finally {
       setIsCancelling(false);
+    }
+  };
+
+  const handleDeleteInvitation = async () => {
+    if (!invitation) return;
+
+    setIsDeleting(true);
+    try {
+      await apiClient.delete(`/api/invitation/${invitation.id}/`);
+      toast.success(t("companies.invitations.delete.success"), {
+        description: t("companies.invitations.delete.successDescription"),
+      });
+      setShowDeleteDialog(false);
+      await mutate("/api/invitations/");
+      router.push("/panel/staff");
+    } catch (error: any) {
+      const errorMessage = formatApiErrorMessage(error, locale, {
+        fallback: t("companies.invitations.delete.errorDescription"),
+      });
+      toast.error(t("companies.invitations.delete.error"), {
+        description: errorMessage,
+      });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -149,6 +177,10 @@ export default function InvitationDetailPage() {
     !invitation.is_accepted &&
     invitation.invitation_status !== "cancelled" &&
     invitation.invitation_status !== "resigned";
+  const canDelete =
+    !invitation.is_accepted &&
+    (invitation.invitation_status === "cancelled" ||
+      invitation.invitation_status === "resigned");
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -311,6 +343,19 @@ export default function InvitationDetailPage() {
                 </Button>
               </div>
             )}
+            {/* Delete Cancelled Invitation Button */}
+            {canDelete && (
+              <div className="pt-4 border-t">
+                <Button
+                  variant="destructive"
+                  onClick={() => setShowDeleteDialog(true)}
+                  className="w-full sm:w-auto"
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("companies.invitations.delete.button")}
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -367,6 +412,44 @@ export default function InvitationDetailPage() {
                 {isCancelling
                   ? t("common.loading")
                   : t("companies.invitations.cancel.confirmButton")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Permanent Delete Confirmation Dialog */}
+        <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {t("companies.invitations.delete.confirmTitle")}
+              </DialogTitle>
+              <DialogDescription>
+                {t("companies.invitations.delete.confirmMessage")}
+              </DialogDescription>
+            </DialogHeader>
+            {invitation.invitation_status === "resigned" && (
+              <div className="flex items-start gap-2 rounded-md border border-amber-300/80 bg-amber-100 p-3 text-sm text-amber-900 dark:border-amber-400/40 dark:bg-amber-500/20 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p>{t("companies.invitations.delete.resignedWarning")}</p>
+              </div>
+            )}
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => setShowDeleteDialog(false)}
+                disabled={isDeleting}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={handleDeleteInvitation}
+                disabled={isDeleting}
+              >
+                {isDeleting
+                  ? t("common.loading")
+                  : t("companies.invitations.delete.confirmButton")}
               </Button>
             </DialogFooter>
           </DialogContent>

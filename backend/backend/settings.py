@@ -108,16 +108,24 @@ db_engine = os.getenv('DATABASE_ENGINE', 'sqlite3')
 if not db_engine.startswith('django.db.backends.'):
     db_engine = 'django.db.backends.{}'.format(db_engine)
 
-DATABASES = {
-    'default': {
-        'ENGINE': db_engine,
-        'NAME': os.getenv('DATABASE_NAME', 'polls'),
-        'USER': os.getenv('DATABASE_USERNAME', 'myprojectuser'),
-        'PASSWORD': os.getenv('DATABASE_PASSWORD', 'password'),
-        'HOST': os.getenv('DATABASE_HOST', '127.0.0.1'),
-        'PORT': os.getenv('DATABASE_PORT', 5432),
+db_config = {
+    'ENGINE': db_engine,
+    'NAME': os.getenv('DATABASE_NAME', 'polls'),
+    'USER': os.getenv('DATABASE_USERNAME', 'myprojectuser'),
+    'PASSWORD': os.getenv('DATABASE_PASSWORD', 'password'),
+    'HOST': os.getenv('DATABASE_HOST', '127.0.0.1'),
+    'PORT': os.getenv('DATABASE_PORT', 5432),
+}
+if db_engine == 'django.db.backends.mysql':
+    db_config['OPTIONS'] = {'charset': 'utf8mb4'}
+    db_config['TEST'] = {
+        'CHARSET': 'utf8mb4',
+        'COLLATION': 'utf8mb4_unicode_ci',
     }
- }
+
+DATABASES = {
+    'default': db_config,
+}
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES':[
@@ -267,6 +275,7 @@ CORS_ALLOW_METHODS = [
 CORS_ALLOW_HEADERS = [
     'accept',
     'accept-encoding',
+    'accept-language',
     'authorization',
     'content-type',
     'dnt',

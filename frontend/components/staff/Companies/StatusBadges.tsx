@@ -52,7 +52,7 @@ export function InvitationStatusBadge({ status }: InvitationStatusBadgeProps) {
       "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
     expired: "bg-danger/10 text-danger dark:bg-danger/20 dark:text-danger-foreground",
     "not accepted":
-      "bg-warning/10 text-warning dark:bg-warning/20 dark:text-warning-foreground",
+      "bg-amber-100 text-amber-900 border border-amber-300/80 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-400/40",
     cancelled: "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200",
     resigned:
       "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200",

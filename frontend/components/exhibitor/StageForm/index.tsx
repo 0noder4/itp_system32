@@ -3,6 +3,7 @@
 import React from "react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import { formatApiErrorMessage } from "@/lib/error-messages";
 import { useTranslation } from "@/lib/i18n";
 import { StageInfo } from "@/lib/types";
 import { Stage1Form } from "./Stage1Form";
@@ -383,7 +384,10 @@ export function StageForm({
 
         // apiClient interceptor will automatically remove Content-Type for FormData
         // so the browser can set it with the correct boundary
-        await apiClient[method](endpoint, formData);
+        const response = await apiClient[method](endpoint, formData);
+        if (response?.data) {
+          setStageData(response.data);
+        }
       } else {
         // Add company ID to the data where needed
         const payload = { ...data };
@@ -408,72 +412,16 @@ export function StageForm({
       );
       onSuccess?.();
     } catch (error: any) {
-      // For all stages, let the form component handle validation errors for better UX
-      // Other errors or non-validation errors still show toast
       if (error.response?.status === 400) {
         if (isDraft) {
-          const detail =
-            error.response?.data?.detail ||
-            error.response?.data?.message ||
-            t("exhibitor.form.saveError");
-          toast.error(
-            typeof detail === "string" ? detail : t("exhibitor.form.saveError")
-          );
+          toast.error(formatApiErrorMessage(error, locale));
           return;
         }
-        // Re-throw validation errors so form components can handle them
+        // Re-throw validation errors so form components can map them to fields
         throw error;
       }
-      
-      let errorMessage = t("exhibitor.form.saveError");
-      
-      if (error.response?.status === 400) {
-        // Handle validation errors
-        const errorData = error.response.data;
-        
-        // If it's a dictionary of field errors, format them nicely
-        if (errorData && typeof errorData === "object" && !errorData.detail && !errorData.message) {
-          const fieldErrors: string[] = [];
-          const formatFieldErrors = (obj: any, prefix = "") => {
-            Object.keys(obj).forEach((key) => {
-              const value = obj[key];
-              const fieldPath = prefix ? `${prefix}.${key}` : key;
-              
-              if (Array.isArray(value)) {
-                value.forEach((msg) => {
-                  fieldErrors.push(`${fieldPath}: ${msg}`);
-                });
-              } else if (typeof value === "string") {
-                fieldErrors.push(`${fieldPath}: ${value}`);
-              } else if (typeof value === "object" && value !== null) {
-                formatFieldErrors(value, fieldPath);
-              }
-            });
-          };
-          
-          formatFieldErrors(errorData);
-          if (fieldErrors.length > 0) {
-            errorMessage = fieldErrors.slice(0, 3).join(", ");
-            if (fieldErrors.length > 3) {
-              errorMessage += ` (+${fieldErrors.length - 3} more)`;
-            }
-          }
-        } else {
-          errorMessage =
-            errorData?.detail ||
-            errorData?.message ||
-            error.message ||
-            t("exhibitor.form.saveError");
-        }
-      } else {
-        errorMessage =
-          error.response?.data?.detail ||
-          error.response?.data?.message ||
-          error.message ||
-          t("exhibitor.form.saveError");
-      }
-      
-      toast.error(errorMessage);
+
+      toast.error(formatApiErrorMessage(error, locale));
     } finally {
       setIsSubmitting(false);
       setPendingSubmit(null);

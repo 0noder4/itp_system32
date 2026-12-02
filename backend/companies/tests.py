@@ -2280,3 +2280,208 @@ class ExportXLSXAndMediaApiTests(TestCase):
                 )
                 self.assertEqual(resp_bad.status_code, status.HTTP_400_BAD_REQUEST)
 
+
+class Stage4CatalogueLogoAndErrorTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.owner = User.objects.create_user(
+            username="jw-owner",
+            email="jw-owner@example.com",
+            password="x",
+            type="company",
+            language="pl",
+        )
+        self.company = Company.objects.create(
+            name="Jacobs Test",
+            email="jacobs@example.com",
+            status="partner",
+            representative=self.owner,
+        )
+        Form.objects.create(company=self.company)
+
+    def test_description_serializer_validates_logo_format_and_size(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from rest_framework.test import APIRequestFactory
+        from companies.serializers import DescriptionSerializer
+
+        rf = APIRequestFactory()
+        req = rf.post("/api/company/1/form/stage-4/")
+        req.user = self.owner
+
+        bad_ext = SimpleUploadedFile("logo.tif", b"II*\x00", content_type="image/tiff")
+        ser_bad_ext = DescriptionSerializer(
+            data={"descr": "Opis", "logo_file": bad_ext},
+            context={"request": req},
+        )
+        self.assertFalse(ser_bad_ext.is_valid())
+        self.assertIn("logo_file", ser_bad_ext.errors)
+
+        too_big = SimpleUploadedFile("logo.png", b"\x89PNG\r\n\x1a\n", content_type="image/png")
+        too_big.size = 11 * 1024 * 1024
+        ser_too_big = DescriptionSerializer(
+            data={"descr": "Opis", "logo_file": too_big},
+            context={"request": req},
+        )
+        self.assertFalse(ser_too_big.is_valid())
+        self.assertIn("logo_file", ser_too_big.errors)
+
+        for filename, ctype in (
+            ("logo.png", "image/png"),
+            ("logo.jpg", "image/jpeg"),
+            ("logo.webp", "image/webp"),
+            ("logo.svg", "image/svg+xml"),
+        ):
+            good = SimpleUploadedFile(filename, b"valid-bytes", content_type=ctype)
+            ser_good = DescriptionSerializer(
+                data={"descr": "Opis", "logo_file": good},
+                context={"request": req},
+            )
+            self.assertTrue(ser_good.is_valid(), ser_good.errors)
+
+    def test_stage4_patch_without_new_logo_allows_existing_tif_and_updates_jobwall(self):
+        from companies.models import Description, Jobwall
+
+        Description.objects.create(
+            company=self.company,
+            descr="Istniejący opis firmy",
+            logo_file="catalogue_logos/legacy_logo.tif",
+        )
+        self.client.force_authenticate(self.owner)
+        resp = self.client.patch(
+            f"/api/company/{self.company.id}/form/stage-4/",
+            {
+                "description": {"descr": "Zaktualizowany opis"},
+                "jobwalls": [
+                    {
+                        "name": "Software Engineer",
+                        "form": "h",
+                        "workload": "pelen",
+                        "contract": "uop",
+                        "description": "Opis stanowiska",
+                        "benefits": "Benefity",
+                        "requirements": "Wymagania",
+                        "url": "https://example.com/jobs/1",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+        self.assertEqual(Jobwall.objects.filter(company=self.company).count(), 1)
+        desc = Description.objects.get(company=self.company)
+        self.assertEqual(desc.logo_file.name, "catalogue_logos/legacy_logo.tif")
+
+    def test_stage4_patch_returns_json_500_on_unexpected_exception(self):
+        from companies.models import Description
+
+        Description.objects.create(company=self.company, descr="Opis")
+        self.client.force_authenticate(self.owner)
+        with patch("companies.views.Stage4Serializer.save", side_effect=RuntimeError("db boom")):
+            resp = self.client.patch(
+                f"/api/company/{self.company.id}/form/stage-4/",
+                {"description": {"descr": "Nowy opis"}},
+                format="json",
+            )
+        self.assertEqual(resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(resp.data, {"detail": "An error occurred while updating stage 4 data"})
+
+    def test_accept_language_header_overrides_user_language_on_logo_error(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from rest_framework.test import APIRequestFactory
+        from companies.serializers import DescriptionSerializer
+
+        rf = APIRequestFactory()
+        req = rf.post("/api/company/1/form/stage-4/", HTTP_ACCEPT_LANGUAGE="en")
+        req.user = self.owner  # self.owner has language="pl"
+
+        bad_ext = SimpleUploadedFile("logo.tif", b"II*\x00", content_type="image/tiff")
+        ser = DescriptionSerializer(
+            data={"descr": "Opis", "logo_file": bad_ext},
+            context={"request": req},
+        )
+        self.assertFalse(ser.is_valid())
+        self.assertIn("Unsupported logo format", str(ser.errors["logo_file"][0]))
+
+
+class Stage3BasicReviewAndInvitationDeleteTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.fr_staff = User.objects.create_user(
+            username="fr-reviewer",
+            email="fr-reviewer@best.pw.edu.pl",
+            password="x",
+            type="staff",
+            staff_roles=["fr"],
+        )
+        self.basic_owner = User.objects.create_user(
+            username="basic-owner",
+            email="basic-owner@example.com",
+            password="x",
+            type="company",
+            language="pl",
+        )
+        self.basic_company = Company.objects.create(
+            name="Basic Exhibitor Co",
+            email="basic@example.com",
+            status="basic",
+            representative=self.basic_owner,
+            fr_resp=self.fr_staff,
+        )
+        self.basic_form = Form.objects.create(company=self.basic_company)
+
+    def test_form_review_rejects_stage3_for_basic_exhibitor_without_mail(self):
+        self.client.force_authenticate(self.fr_staff)
+        mail.outbox.clear()
+
+        for target_status in ("accepted", "rejected"):
+            resp = self.client.post(
+                f"/api/company/{self.basic_company.id}/form/stage-3/review/",
+                {"status": target_status, "comment": "Test"},
+                format="json",
+            )
+            self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST, resp.data)
+
+        self.basic_form.refresh_from_db()
+        self.assertFalse(self.basic_form.stage_3_completed)
+        self.assertFalse(
+            Feedback.objects.filter(company=self.basic_company, form="stage_3").exists()
+        )
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_delete_cancelled_invitation_only(self):
+        self.client.force_authenticate(self.fr_staff)
+
+        cancelled_inv = CompanyInvitation.objects.create(
+            email="cancelled@example.com",
+            company_name="Cancelled Co",
+            is_cancelled=True,
+        )
+        active_inv = CompanyInvitation.objects.create(
+            email="active@example.com",
+            company_name="Active Co",
+            is_cancelled=False,
+            is_accepted=False,
+        )
+        accepted_inv = CompanyInvitation.objects.create(
+            email="accepted@example.com",
+            company_name="Accepted Co",
+            is_cancelled=False,
+            is_accepted=True,
+        )
+
+        # Active ("not accepted") cannot be deleted
+        resp_active = self.client.delete(f"/api/invitation/{active_inv.id}/")
+        self.assertEqual(resp_active.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(CompanyInvitation.objects.filter(id=active_inv.id).exists())
+
+        # Accepted cannot be deleted
+        resp_accepted = self.client.delete(f"/api/invitation/{accepted_inv.id}/")
+        self.assertEqual(resp_accepted.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(CompanyInvitation.objects.filter(id=accepted_inv.id).exists())
+
+        # Cancelled CAN be permanently deleted
+        resp_cancelled = self.client.delete(f"/api/invitation/{cancelled_inv.id}/")
+        self.assertEqual(resp_cancelled.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(CompanyInvitation.objects.filter(id=cancelled_inv.id).exists())
+
+

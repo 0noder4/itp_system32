@@ -5,6 +5,10 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import {
+  formatApiErrorMessage,
+  localizeFieldError,
+} from "@/lib/error-messages";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Stage2Data, EquipmentItem, CarpetChoice } from "@/lib/types";
@@ -665,13 +669,11 @@ export function Stage2Form({
         // Handle stand_details errors
         if (errorData.stand_details && typeof errorData.stand_details === 'object') {
           Object.keys(errorData.stand_details).forEach((field) => {
-            const fieldErrors = errorData.stand_details[field];
-            const errorMessage = Array.isArray(fieldErrors) 
-              ? fieldErrors[0] 
-              : typeof fieldErrors === 'string' 
-              ? fieldErrors 
-              : String(fieldErrors);
-            
+            const errorMessage = localizeFieldError(
+              errorData.stand_details[field],
+              locale
+            );
+
             form.setError(`stand_details.${field}` as any, {
               type: 'server',
               message: errorMessage,
@@ -679,20 +681,18 @@ export function Stage2Form({
             hasFieldErrors = true;
           });
         }
-        
+
         // Handle equipment_selections errors
         if (errorData.equipment_selections) {
           if (Array.isArray(errorData.equipment_selections)) {
             errorData.equipment_selections.forEach((selectionErrors: any, index: number) => {
               if (selectionErrors && typeof selectionErrors === 'object') {
                 Object.keys(selectionErrors).forEach((field) => {
-                  const fieldErrors = selectionErrors[field];
-                  const errorMessage = Array.isArray(fieldErrors) 
-                    ? fieldErrors[0] 
-                    : typeof fieldErrors === 'string' 
-                    ? fieldErrors 
-                    : String(fieldErrors);
-                  
+                  const errorMessage = localizeFieldError(
+                    selectionErrors[field],
+                    locale
+                  );
+
                   form.setError(`equipment_selections.${index}.${field}` as any, {
                     type: 'server',
                     message: errorMessage,
@@ -703,18 +703,21 @@ export function Stage2Form({
             });
           }
         }
-        
+
         // Handle general errors (like detail field)
+        let rootToast: string | null = null;
         if (errorData.detail && typeof errorData.detail === 'string') {
+          rootToast = formatApiErrorMessage(error, locale);
           form.setError('root', {
             type: 'server',
-            message: errorData.detail,
+            message: rootToast,
           });
           hasFieldErrors = true;
         }
-        
+
         // If we set field errors, don't re-throw - let users see the errors
         if (hasFieldErrors) {
+          toast.error(rootToast || t("exhibitor.form.validationError"));
           return;
         }
         
@@ -766,7 +769,7 @@ export function Stage2Form({
       if (error.response?.status === 400 && error.response?.data?.detail) {
         form.setError("root", {
           type: "server",
-          message: String(error.response.data.detail),
+          message: formatApiErrorMessage(error, locale),
         });
         return;
       }
@@ -777,10 +780,8 @@ export function Stage2Form({
   return (
     <>
     <form
-      onSubmit={form.handleSubmit(handleFormSubmit, (errors) => {
-        toast.error(
-          t("exhibitor.form.validationError") || "Please fix the form errors"
-        );
+      onSubmit={form.handleSubmit(handleFormSubmit, () => {
+        toast.error(t("exhibitor.form.validationError"));
       })}
       className="space-y-6"
     >

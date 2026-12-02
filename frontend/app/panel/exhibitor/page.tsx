@@ -32,6 +32,7 @@ import { Company } from "@/lib/types";
 import { UserAccountCard } from "@/components/staff/UserAccountCard";
 import { formatDate } from "@/components/staff/Companies/utils";
 import { downloadOrderSummaryPDF } from "@/lib/api";
+import { formatApiErrorMessage } from "@/lib/error-messages";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ACCENT_COLOR } from "@/lib/colors";
@@ -253,8 +254,9 @@ export default function ExhibitorDashboardPage() {
       });
     } catch (error: any) {
       toast.error(t("exhibitor.pdfDownloadError"), {
-        description:
-          error.message || t("exhibitor.pdfDownloadErrorDescription"),
+        description: formatApiErrorMessage(error, locale, {
+          fallback: t("exhibitor.pdfDownloadErrorDescription"),
+        }),
       });
     } finally {
       setIsDownloadingPDF(false);

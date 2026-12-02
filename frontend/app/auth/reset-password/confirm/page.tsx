@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { apiClient } from "@/lib/api";
+import { formatApiErrorMessage } from "@/lib/error-messages";
 import { useTranslation, useLanguage } from "@/lib/i18n";
 import { LanguageSelector } from "@/components/layout/LanguageSelector/LanguageSelector";
 import { ACCENT_COLOR } from "@/lib/colors";
@@ -41,7 +42,7 @@ function ResetPasswordConfirmForm() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
   const langParam = searchParams.get("lang");
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const { setLocale } = useLanguage();
 
   // Set language from URL parameter if provided
@@ -102,10 +103,9 @@ function ResetPasswordConfirmForm() {
         });
         setUserInfo(response.data);
       } catch (error: any) {
-        const errorMessage =
-          error.response?.data?.detail ||
-          error.response?.data?.token?.[0] ||
-          t("auth.resetPasswordConfirm.invalidTokenDescription");
+        const errorMessage = formatApiErrorMessage(error, locale, {
+          fallback: t("auth.resetPasswordConfirm.invalidTokenDescription"),
+        });
         toast.error(t("auth.resetPasswordConfirm.invalidToken"), {
           description: errorMessage,
         });
@@ -138,11 +138,9 @@ function ResetPasswordConfirmForm() {
 
       router.push("/auth/login");
     } catch (error: any) {
-      const errorMessage =
-        error.response?.data?.password?.[0] ||
-        error.response?.data?.token?.[0] ||
-        error.response?.data?.detail ||
-        t("auth.resetPasswordConfirm.errorDescription");
+      const errorMessage = formatApiErrorMessage(error, locale, {
+        fallback: t("auth.resetPasswordConfirm.errorDescription"),
+      });
 
       toast.error(t("auth.resetPasswordConfirm.error"), {
         description: errorMessage,

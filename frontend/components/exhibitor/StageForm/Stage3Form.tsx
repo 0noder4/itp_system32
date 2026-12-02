@@ -4,6 +4,10 @@ import React from "react";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
+import {
+  formatApiErrorMessage,
+  localizeFieldError,
+} from "@/lib/error-messages";
 import { useTranslation } from "@/lib/i18n";
 import { Stage3Data } from "@/lib/types";
 import { stage3Schema, Stage3FormData } from "./schemas";
@@ -128,7 +132,7 @@ export function Stage3Form({
   disabled = false,
   isAccepted = false,
 }: Stage3FormProps) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [confirmClearOpen, setConfirmClearOpen] = React.useState(false);
   const [selectedFacilitatorPhoneIndexes, setSelectedFacilitatorPhoneIndexes] =
     React.useState<number[]>(() =>
@@ -306,11 +310,7 @@ export function Stage3Form({
         const hiddenMessages: string[] = [];
 
         const setFieldError = (field: keyof Stage3FormData, raw: unknown) => {
-          const message = Array.isArray(raw)
-            ? String(raw[0])
-            : typeof raw === "string"
-              ? raw
-              : String(raw);
+          const message = localizeFieldError(raw, locale);
           form.setError(field, {
             type: "server",
             message,
@@ -346,9 +346,7 @@ export function Stage3Form({
             (row: Record<string, unknown>, index: number) => {
               if (!row || typeof row !== "object") return;
               Object.entries(row).forEach(([field, messages]) => {
-                const msg = Array.isArray(messages)
-                  ? String(messages[0])
-                  : String(messages);
+                const msg = localizeFieldError(messages, locale);
                 form.setError(`facilitators.${index}.${field}` as any, {
                   type: "server",
                   message: msg,
@@ -364,32 +362,36 @@ export function Stage3Form({
           errorData.facilitators &&
           typeof errorData.facilitators === "string"
         ) {
+          const msg = localizeFieldError(errorData.facilitators, locale);
           form.setError("facilitators", {
             type: "server",
-            message: errorData.facilitators,
+            message: msg,
           });
           hasFieldErrors = true;
           if (watchWorkshop !== true) {
-            hiddenMessages.push(errorData.facilitators);
+            hiddenMessages.push(msg);
           }
         } else if (
           Array.isArray(errorData.facilitators) &&
           typeof errorData.facilitators[0] === "string"
         ) {
+          const msg = localizeFieldError(errorData.facilitators[0], locale);
           form.setError("facilitators", {
             type: "server",
-            message: errorData.facilitators[0],
+            message: msg,
           });
           hasFieldErrors = true;
           if (watchWorkshop !== true) {
-            hiddenMessages.push(errorData.facilitators[0]);
+            hiddenMessages.push(msg);
           }
         }
 
+        let rootToast: string | null = null;
         if (errorData.detail && typeof errorData.detail === "string") {
+          rootToast = formatApiErrorMessage(error, locale);
           form.setError("root", {
             type: "server",
-            message: errorData.detail,
+            message: rootToast,
           });
           hasFieldErrors = true;
         }
@@ -401,6 +403,8 @@ export function Stage3Form({
             message: combined,
           });
           toast.error(combined);
+        } else if (hasFieldErrors) {
+          toast.error(rootToast || t("exhibitor.form.validationError"));
         }
 
         if (hasFieldErrors) return;
@@ -421,7 +425,7 @@ export function Stage3Form({
       if (error.response?.status === 400 && error.response?.data?.detail) {
         form.setError("root", {
           type: "server",
-          message: String(error.response.data.detail),
+          message: formatApiErrorMessage(error, locale),
         });
         return;
       }
@@ -431,7 +435,12 @@ export function Stage3Form({
 
   return (
     <>
-    <form onSubmit={form.handleSubmit(handleFormSubmit)} className="space-y-6">
+    <form
+      onSubmit={form.handleSubmit(handleFormSubmit, () => {
+        toast.error(t("exhibitor.form.validationError"));
+      })}
+      className="space-y-6"
+    >
       {!disabled && !isAccepted && (
         <div>
           <StageDraftSaveButton

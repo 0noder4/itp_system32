@@ -11,6 +11,7 @@ from django.template.loader import render_to_string
 from django.core.exceptions import ValidationError
 
 from rest_framework import generics, status
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -613,6 +614,39 @@ class CompanyInvitationDetailView(APIView):
         
         serializer = CompanyInvitationSerializer(invitation)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def delete(self, request, id):
+        """
+        Permanently delete a cancelled invitation.
+        Accepted and active (not accepted / expired) invitations cannot be deleted here.
+        """
+        try:
+            validate_company_id(id)
+            invitation = CompanyInvitation.objects.get(id=id)
+        except ValidationError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except CompanyInvitation.DoesNotExist:
+            return Response({"detail": "Invitation not found"}, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error in CompanyInvitationDetailView.delete: {e}", exc_info=True)
+            return Response(
+                {"detail": "An error occurred while deleting the invitation"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        if invitation.is_accepted:
+            return Response(
+                {"detail": "Cannot delete an already accepted invitation"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not invitation.is_cancelled:
+            return Response(
+                {"detail": "Only cancelled invitations can be deleted"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        invitation.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class CompanyInvitationView(generics.CreateAPIView):
@@ -1495,97 +1529,106 @@ class FormStage4View(APIView):
             logger.error(f"Error in FormStage4View.post: {e}", exc_info=True)
             return Response({"detail": "An error occurred while creating stage 4 data"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        is_draft = parse_is_draft(request)
-        
-        # Parse FormData if needed (similar to Stage2View)
-        all_keys = list(request.data.keys()) if hasattr(request.data, 'keys') else []
-        
-        # Check if we have bracket notation (FormData) or nested dicts (JSON)
-        has_bracket_notation = any('[' in str(k) for k in all_keys)
-        
-        if has_bracket_notation:
-            # Parse FormData with bracket notation
-            data = {}
-            
-            # Parse jobwalls
-            jobwall_keys = [k for k in all_keys if k.startswith('jobwalls[')]
-            if jobwall_keys:
-                jobwalls_dict = {}
-                for key in jobwall_keys:
-                    # Extract index and field name from jobwalls[0][name]
-                    parts = key.replace('jobwalls[', '').replace(']', '').split('[')
-                    if len(parts) == 2:
-                        index = int(parts[0])
-                        field = parts[1]
-                        if index not in jobwalls_dict:
-                            jobwalls_dict[index] = {}
+        try:
+            is_draft = parse_is_draft(request)
+
+            # Parse FormData if needed (similar to Stage2View)
+            all_keys = list(request.data.keys()) if hasattr(request.data, 'keys') else []
+
+            # Check if we have bracket notation (FormData) or nested dicts (JSON)
+            has_bracket_notation = any('[' in str(k) for k in all_keys)
+
+            if has_bracket_notation:
+                # Parse FormData with bracket notation
+                data = {}
+
+                # Parse jobwalls
+                jobwall_keys = [k for k in all_keys if k.startswith('jobwalls[')]
+                if jobwall_keys:
+                    jobwalls_dict = {}
+                    for key in jobwall_keys:
+                        # Extract index and field name from jobwalls[0][name]
+                        parts = key.replace('jobwalls[', '').replace(']', '').split('[')
+                        if len(parts) == 2:
+                            index = int(parts[0])
+                            field = parts[1]
+                            if index not in jobwalls_dict:
+                                jobwalls_dict[index] = {}
+                            value = request.data[key]
+                            # Handle QueryDict - get first value if it's a list
+                            if isinstance(value, list) and len(value) > 0:
+                                value = value[0]
+                            jobwalls_dict[index][field] = value
+                    # Convert dict to list sorted by index
+                    data['jobwalls'] = [jobwalls_dict[i] for i in sorted(jobwalls_dict.keys())]
+
+                # Parse description
+                desc_keys = [k for k in all_keys if k.startswith('description[')]
+                desc_dict = {}
+                if desc_keys:
+                    for key in desc_keys:
+                        # Extract field name from description[descr]
+                        field = key.replace('description[', '').replace(']', '')
                         value = request.data[key]
                         # Handle QueryDict - get first value if it's a list
                         if isinstance(value, list) and len(value) > 0:
                             value = value[0]
-                        jobwalls_dict[index][field] = value
-                # Convert dict to list sorted by index
-                data['jobwalls'] = [jobwalls_dict[i] for i in sorted(jobwalls_dict.keys())]
-            
-            # Parse description
-            desc_keys = [k for k in all_keys if k.startswith('description[')]
-            desc_dict = {}
-            if desc_keys:
-                for key in desc_keys:
-                    # Extract field name from description[descr]
-                    field = key.replace('description[', '').replace(']', '')
-                    value = request.data[key]
-                    # Handle QueryDict - get first value if it's a list
-                    if isinstance(value, list) and len(value) > 0:
-                        value = value[0]
-                    desc_dict[field] = value
-            
-            # Merge files from request.FILES into description
-            for key, file_obj in request.FILES.items():
-                if key.startswith('description['):
-                    field = key.replace('description[', '').replace(']', '')
-                    desc_dict[field] = file_obj
-            
-            if desc_dict:
-                data['description'] = desc_dict
-        else:
-            # JSON format
-            data = request.data.copy()
-            # Also merge files from request.FILES if present
-            if request.FILES and 'description' in data:
+                        desc_dict[field] = value
+
+                # Merge files from request.FILES into description
                 for key, file_obj in request.FILES.items():
-                    if key == 'description[logo_file]' or key == 'logo_file':
-                        if 'description' not in data:
-                            data['description'] = {}
-                        data['description']['logo_file'] = file_obj
-        
-        # Add company ID to each jobwall
-        if 'jobwalls' in data and isinstance(data['jobwalls'], list):
-            for jobwall_data in data['jobwalls']:
-                jobwall_data['company'] = company.id
-        # Don't add company ID to description here - it causes unique constraint validation error
-        # The serializer will handle it in create()/update() methods
-        
-        logger.info(f"Stage4 POST data keys: {list(data.keys())}")
-        if 'description' in data:
-            logger.info(f"Stage4 description data: {data['description']}")
-        
-        serializer = Stage4Serializer(
-            data=data, context={'company': company, 'draft': is_draft, 'request': request}
-        )
-        if serializer.is_valid():
-            result = serializer.save()
-            apply_stage_write_side_effects(
-                company, form, 4, is_draft=is_draft, is_create=True
+                    if key.startswith('description['):
+                        field = key.replace('description[', '').replace(']', '')
+                        desc_dict[field] = file_obj
+
+                if desc_dict:
+                    data['description'] = desc_dict
+            else:
+                # JSON format
+                data = request.data.copy()
+                # Also merge files from request.FILES if present
+                if request.FILES and 'description' in data:
+                    for key, file_obj in request.FILES.items():
+                        if key == 'description[logo_file]' or key == 'logo_file':
+                            if 'description' not in data:
+                                data['description'] = {}
+                            data['description']['logo_file'] = file_obj
+
+            # Add company ID to each jobwall
+            if 'jobwalls' in data and isinstance(data['jobwalls'], list):
+                for jobwall_data in data['jobwalls']:
+                    jobwall_data['company'] = company.id
+            # Don't add company ID to description here - it causes unique constraint validation error
+            # The serializer will handle it in create()/update() methods
+
+            logger.info(f"Stage4 POST data keys: {list(data.keys())}")
+            if 'description' in data:
+                logger.info(f"Stage4 description data: {data['description']}")
+
+            serializer = Stage4Serializer(
+                data=data, context={'company': company, 'draft': is_draft, 'request': request}
             )
-            
-            # Return serialized response
-            response_data = {
-                'jobwalls': JobwallSerializer(result['jobwalls'], many=True).data,
-                'description': DescriptionSerializer(result['description']).data if result['description'] else None,
-            }
-            return Response(response_data, status=status.HTTP_201_CREATED)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            if serializer.is_valid():
+                result = serializer.save()
+                apply_stage_write_side_effects(
+                    company, form, 4, is_draft=is_draft, is_create=True
+                )
+
+                # Return serialized response
+                response_data = {
+                    'jobwalls': JobwallSerializer(result['jobwalls'], many=True).data,
+                    'description': DescriptionSerializer(result['description']).data if result['description'] else None,
+                }
+                return Response(response_data, status=status.HTTP_201_CREATED)
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        except DRFValidationError as e:
+            return Response(e.detail, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error in FormStage4View.post: {e}", exc_info=True)
+            return Response(
+                {"detail": "An error occurred while creating stage 4 data"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
     
     def patch(self, request, company_id):
         try:
@@ -1605,109 +1648,118 @@ class FormStage4View(APIView):
             logger.error(f"Error in FormStage4View.patch: {e}", exc_info=True)
             return Response({"detail": "An error occurred while updating stage 4 data"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        is_draft = parse_is_draft(request)
-        blocked = draft_blocked_response(latest_feedback) if is_draft else None
-        if blocked:
-            return blocked
+        try:
+            is_draft = parse_is_draft(request)
+            blocked = draft_blocked_response(latest_feedback) if is_draft else None
+            if blocked:
+                return blocked
 
-        # Get existing data
-        jobwalls = list(Jobwall.objects.filter(company=company))
-        description = Description.objects.filter(company=company).first()
-        
-        instance_data = {
-            'jobwalls': jobwalls,
-            'description': description
-        }
-        
-        # Parse FormData if needed (similar to POST)
-        all_keys = list(request.data.keys()) if hasattr(request.data, 'keys') else []
-        
-        # Check if we have bracket notation (FormData) or nested dicts (JSON)
-        has_bracket_notation = any('[' in str(k) for k in all_keys)
-        
-        if has_bracket_notation:
-            # Parse FormData with bracket notation
-            data = {}
-            
-            # Parse jobwalls
-            jobwall_keys = [k for k in all_keys if k.startswith('jobwalls[')]
-            if jobwall_keys:
-                jobwalls_dict = {}
-                for key in jobwall_keys:
-                    # Extract index and field name from jobwalls[0][name]
-                    parts = key.replace('jobwalls[', '').replace(']', '').split('[')
-                    if len(parts) == 2:
-                        index = int(parts[0])
-                        field = parts[1]
-                        if index not in jobwalls_dict:
-                            jobwalls_dict[index] = {}
+            # Get existing data
+            jobwalls = list(Jobwall.objects.filter(company=company))
+            description = Description.objects.filter(company=company).first()
+
+            instance_data = {
+                'jobwalls': jobwalls,
+                'description': description
+            }
+
+            # Parse FormData if needed (similar to POST)
+            all_keys = list(request.data.keys()) if hasattr(request.data, 'keys') else []
+
+            # Check if we have bracket notation (FormData) or nested dicts (JSON)
+            has_bracket_notation = any('[' in str(k) for k in all_keys)
+
+            if has_bracket_notation:
+                # Parse FormData with bracket notation
+                data = {}
+
+                # Parse jobwalls
+                jobwall_keys = [k for k in all_keys if k.startswith('jobwalls[')]
+                if jobwall_keys:
+                    jobwalls_dict = {}
+                    for key in jobwall_keys:
+                        # Extract index and field name from jobwalls[0][name]
+                        parts = key.replace('jobwalls[', '').replace(']', '').split('[')
+                        if len(parts) == 2:
+                            index = int(parts[0])
+                            field = parts[1]
+                            if index not in jobwalls_dict:
+                                jobwalls_dict[index] = {}
+                            value = request.data[key]
+                            # Handle QueryDict - get first value if it's a list
+                            if isinstance(value, list) and len(value) > 0:
+                                value = value[0]
+                            jobwalls_dict[index][field] = value
+                    # Convert dict to list sorted by index
+                    data['jobwalls'] = [jobwalls_dict[i] for i in sorted(jobwalls_dict.keys())]
+
+                # Parse description
+                desc_keys = [k for k in all_keys if k.startswith('description[')]
+                desc_dict = {}
+                if desc_keys:
+                    for key in desc_keys:
+                        # Extract field name from description[descr]
+                        field = key.replace('description[', '').replace(']', '')
                         value = request.data[key]
                         # Handle QueryDict - get first value if it's a list
                         if isinstance(value, list) and len(value) > 0:
                             value = value[0]
-                        jobwalls_dict[index][field] = value
-                # Convert dict to list sorted by index
-                data['jobwalls'] = [jobwalls_dict[i] for i in sorted(jobwalls_dict.keys())]
-            
-            # Parse description
-            desc_keys = [k for k in all_keys if k.startswith('description[')]
-            desc_dict = {}
-            if desc_keys:
-                for key in desc_keys:
-                    # Extract field name from description[descr]
-                    field = key.replace('description[', '').replace(']', '')
-                    value = request.data[key]
-                    # Handle QueryDict - get first value if it's a list
-                    if isinstance(value, list) and len(value) > 0:
-                        value = value[0]
-                    desc_dict[field] = value
-            
-            # Merge files from request.FILES into description
-            for key, file_obj in request.FILES.items():
-                if key.startswith('description['):
-                    field = key.replace('description[', '').replace(']', '')
-                    desc_dict[field] = file_obj
-            
-            if desc_dict:
-                data['description'] = desc_dict
-        else:
-            # JSON format
-            data = request.data.copy()
-            # Also merge files from request.FILES if present
-            if request.FILES and 'description' in data:
+                        desc_dict[field] = value
+
+                # Merge files from request.FILES into description
                 for key, file_obj in request.FILES.items():
-                    if key == 'description[logo_file]' or key == 'logo_file':
-                        if 'description' not in data:
-                            data['description'] = {}
-                        data['description']['logo_file'] = file_obj
-        
-        # Add company ID to each jobwall if provided
-        if 'jobwalls' in data and isinstance(data['jobwalls'], list):
-            for jobwall_data in data['jobwalls']:
-                if isinstance(jobwall_data, dict):
-                    jobwall_data['company'] = company.id
-        # Don't add company ID to description here - it causes unique constraint validation error
-        # The serializer will handle it in create()/update() methods
-        
-        serializer = Stage4Serializer(
-            instance_data,
-            data=data,
-            partial=True,
-            context={'company': company, 'draft': is_draft, 'request': request},
-        )
-        if serializer.is_valid():
-            result = serializer.save()
-            apply_stage_write_side_effects(
-                company, form, 4, is_draft=is_draft, latest_feedback=latest_feedback
+                    if key.startswith('description['):
+                        field = key.replace('description[', '').replace(']', '')
+                        desc_dict[field] = file_obj
+
+                if desc_dict:
+                    data['description'] = desc_dict
+            else:
+                # JSON format
+                data = request.data.copy()
+                # Also merge files from request.FILES if present
+                if request.FILES and 'description' in data:
+                    for key, file_obj in request.FILES.items():
+                        if key == 'description[logo_file]' or key == 'logo_file':
+                            if 'description' not in data:
+                                data['description'] = {}
+                            data['description']['logo_file'] = file_obj
+
+            # Add company ID to each jobwall if provided
+            if 'jobwalls' in data and isinstance(data['jobwalls'], list):
+                for jobwall_data in data['jobwalls']:
+                    if isinstance(jobwall_data, dict):
+                        jobwall_data['company'] = company.id
+            # Don't add company ID to description here - it causes unique constraint validation error
+            # The serializer will handle it in create()/update() methods
+
+            serializer = Stage4Serializer(
+                instance_data,
+                data=data,
+                partial=True,
+                context={'company': company, 'draft': is_draft, 'request': request},
             )
-            
-            # Return serialized response
-            response_data = {
-                'jobwalls': JobwallSerializer(result.get('jobwalls', jobwalls), many=True).data,
-                'description': DescriptionSerializer(result.get('description')).data if result.get('description') else None,
-            }
-            return Response(response_data, status=status.HTTP_200_OK)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            if serializer.is_valid():
+                result = serializer.save()
+                apply_stage_write_side_effects(
+                    company, form, 4, is_draft=is_draft, latest_feedback=latest_feedback
+                )
+
+                # Return serialized response
+                response_data = {
+                    'jobwalls': JobwallSerializer(result.get('jobwalls', jobwalls), many=True).data,
+                    'description': DescriptionSerializer(result.get('description')).data if result.get('description') else None,
+                }
+                return Response(response_data, status=status.HTTP_200_OK)
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        except DRFValidationError as e:
+            return Response(e.detail, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error in FormStage4View.patch: {e}", exc_info=True)
+            return Response(
+                {"detail": "An error occurred while updating stage 4 data"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
 
 class FormStage5View(APIView):
@@ -1905,7 +1957,13 @@ class FormReviewView(APIView):
         except Exception as e:
             logger.error(f"Error in FormReviewView.post: {e}", exc_info=True)
             return Response({"detail": "An error occurred while processing the review"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+
+        if stage_num == 3 and not company_can_access_stage3(company):
+            return Response(
+                {"detail": "Stage 3 (workshops) is not available for basic exhibitors"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         feedback_status = request.data.get('status', 'pending')
         feedback_comment = request.data.get('comment', '')
         

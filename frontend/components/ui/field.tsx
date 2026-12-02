@@ -4,6 +4,8 @@ import { useMemo } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
+import { localizeKnownMessage } from "@/lib/error-messages";
+import { useOptionalLocale } from "@/lib/i18n";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 
@@ -191,8 +193,13 @@ function FieldError({
 }: React.ComponentProps<"div"> & {
   errors?: Array<{ message?: string } | undefined>;
 }) {
+  const locale = useOptionalLocale();
+
   const content = useMemo(() => {
     if (children) {
+      if (typeof children === "string") {
+        return localizeKnownMessage(children, locale) ?? children;
+      }
       return children;
     }
 
@@ -200,8 +207,20 @@ function FieldError({
       return null;
     }
 
+    const localizedErrors = errors.map((error) =>
+      error?.message
+        ? {
+            ...error,
+            message:
+              localizeKnownMessage(error.message, locale) ?? error.message,
+          }
+        : error
+    );
+
     const uniqueErrors = [
-      ...new Map(errors.map((error) => [error?.message, error])).values(),
+      ...new Map(
+        localizedErrors.map((error) => [error?.message, error])
+      ).values(),
     ];
 
     if (uniqueErrors?.length == 1) {
@@ -216,7 +235,7 @@ function FieldError({
         )}
       </ul>
     );
-  }, [children, errors]);
+  }, [children, errors, locale]);
 
   if (!content) {
     return null;

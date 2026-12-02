@@ -532,7 +532,7 @@ export default function CompanyDetailPage() {
                                 : stage.status === "pending_approval"
                                 ? "bg-information/10 text-information dark:bg-information/20 dark:text-information-foreground"
                                 : stage.status === "in_progress"
-                                ? "bg-warning/10 text-warning dark:bg-warning/20 dark:text-warning-foreground"
+                                ? "bg-amber-100 text-amber-900 border border-amber-300/80 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-400/40"
                                 : "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200"
                             }`}
                           >
@@ -552,7 +552,7 @@ export default function CompanyDetailPage() {
 
                   {isExpanded && (
                     <div className="border-t p-4 space-y-4">
-                      {stage.feedback?.comment && (
+                      {!stage.unavailable && stage.feedback?.comment && (
                         <div className="rounded-md bg-rose-50 p-3 text-sm text-rose-700">
                           <p className="font-medium">
                             {t("staff.companyDetail.feedbackComment")}:
@@ -575,7 +575,10 @@ export default function CompanyDetailPage() {
                         />
                       )}
 
-                      {stage.dataExists && stage.status !== "in_progress" && (
+                      {stage.dataExists &&
+                        !stage.unavailable &&
+                        stage.status !== "in_progress" &&
+                        stage.status !== "unavailable" && (
                         <StageFeedbackForm
                           companyId={companyId!}
                           stageNumber={stage.stageNumber}

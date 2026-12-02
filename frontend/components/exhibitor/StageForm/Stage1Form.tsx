@@ -3,7 +3,12 @@
 import React from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import {
+  formatApiErrorMessage,
+  localizeFieldError,
+} from "@/lib/error-messages";
 import { useTranslation } from "@/lib/i18n";
 import { Stage1Data } from "@/lib/types";
 import { stage1Schema, Stage1FormData } from "./schemas";
@@ -47,7 +52,7 @@ export function Stage1Form({
   disabled = false,
   isAccepted = false,
 }: Stage1FormProps) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const form = useForm<Stage1FormData>({
     resolver: zodResolver(stage1Schema),
     defaultValues: {
@@ -107,12 +112,7 @@ export function Stage1Form({
       const groupErrors = errorData[group];
       if (!groupErrors || typeof groupErrors !== "object") return;
       Object.keys(groupErrors).forEach((field) => {
-        const fieldErrors = groupErrors[field];
-        const errorMessage = Array.isArray(fieldErrors)
-          ? fieldErrors[0]
-          : typeof fieldErrors === "string"
-            ? fieldErrors
-            : String(fieldErrors);
+        const errorMessage = localizeFieldError(groupErrors[field], locale);
 
         form.setError(`${group}.${field}` as any, {
           type: "server",
@@ -125,12 +125,17 @@ export function Stage1Form({
     mapGroupErrors("basic_data");
     mapGroupErrors("address");
 
+    let rootToast: string | null = null;
     if (errorData.detail && typeof errorData.detail === "string") {
+      rootToast = formatApiErrorMessage(error, locale);
       form.setError("root", {
         type: "server",
-        message: errorData.detail,
+        message: rootToast,
       });
       hasFieldErrors = true;
+    }
+    if (hasFieldErrors) {
+      toast.error(rootToast || t("exhibitor.form.validationError"));
     }
     return hasFieldErrors;
   };
@@ -179,7 +184,7 @@ export function Stage1Form({
       if (error.response?.status === 400 && error.response?.data?.detail) {
         form.setError("root", {
           type: "server",
-          message: String(error.response.data.detail),
+          message: formatApiErrorMessage(error, locale),
         });
         return;
       }
@@ -213,7 +218,9 @@ export function Stage1Form({
   return (
     <>
       <form
-        onSubmit={form.handleSubmit(handleFormSubmit)}
+        onSubmit={form.handleSubmit(handleFormSubmit, () => {
+          toast.error(t("exhibitor.form.validationError"));
+        })}
         className="space-y-6"
       >
         {/* Basic Data Section */}

@@ -4,13 +4,20 @@ import React from "react";
 import { useForm, Controller, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { apiClient } from "@/lib/api";
+import {
+  formatApiErrorMessage,
+  localizeFieldError,
+} from "@/lib/error-messages";
 import { useTranslation } from "@/lib/i18n";
 import { Stage4Data } from "@/lib/types";
 import {
   CATALOGUE_DESCR_MAX_CHARS,
+  CATALOGUE_LOGO_ACCEPT,
+  CATALOGUE_LOGO_MAX_MB,
   JOBWALL_BODY_MAX_CHARS,
   stage4Schema,
   Stage4FormData,
+  validateCatalogueLogoFile,
 } from "./schemas";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -66,7 +73,7 @@ export function Stage4Form({
   disabled = false,
   isAccepted = false,
 }: Stage4FormProps) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [jobwallFreeCount, setJobwallFreeCount] = React.useState<number>(0);
   const [jobwallPack2Price, setJobwallPack2Price] = React.useState<number>(480);
   const [jobwallPack3Price, setJobwallPack3Price] = React.useState<number>(630);
@@ -83,6 +90,7 @@ export function Stage4Form({
   const [selectedLogoFileName, setSelectedLogoFileName] = React.useState<
     string | null
   >(null);
+  const logoInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Track existing file URL from initial data
   const existingLogoFile = initialData?.description?.logo_file;
@@ -233,8 +241,55 @@ export function Stage4Form({
   );
   const totalJobwallCost = jobwallCalc.cost;
 
+  // Replace File instance with saved server path after draft/submit saves so subsequent saves don't re-upload it
+  React.useEffect(() => {
+    const savedLogo = initialData?.description?.logo_file;
+    if (
+      typeof savedLogo === "string" &&
+      savedLogo &&
+      form.getValues("description.logo_file") instanceof File
+    ) {
+      form.setValue("description.logo_file", savedLogo, {
+        shouldValidate: true,
+        shouldDirty: false,
+      });
+      setSelectedLogoFileName(null);
+      if (logoInputRef.current) {
+        logoInputRef.current.value = "";
+      }
+    }
+  }, [initialData, form]);
+
   const handleFileChange = (file: File | null) => {
     if (file) {
+      const validationError = validateCatalogueLogoFile(file);
+      if (validationError) {
+        if (logoInputRef.current) {
+          logoInputRef.current.value = "";
+        }
+        form.setValue(
+          "description.logo_file",
+          typeof existingLogoFile === "string" && existingLogoFile
+            ? existingLogoFile
+            : undefined,
+          { shouldValidate: false, shouldDirty: false }
+        );
+        setSelectedLogoFileName(null);
+        const message =
+          validationError === "format"
+            ? t("exhibitor.form.catalogueLogoInvalidFormat")
+            : t("exhibitor.form.catalogueLogoTooLarge", {
+                maxMb: String(CATALOGUE_LOGO_MAX_MB),
+              });
+        form.setError("description.logo_file", {
+          type: "manual",
+          message,
+        });
+        toast.error(message);
+        return;
+      }
+
+      form.clearErrors("description.logo_file");
       form.setValue("description.logo_file", file as any, {
         shouldValidate: true,
         shouldDirty: true,
@@ -277,33 +332,32 @@ export function Stage4Form({
       // Handle backend validation errors and set them on form fields
       if (error.response?.status === 400 && error.response?.data) {
         const errorData = error.response.data;
-        console.error("Stage4Form error response:", errorData);
         let hasFieldErrors = false;
+        let rootMessage: string | null = null;
 
         if (errorData.jobwalls) {
           if (typeof errorData.jobwalls === "string") {
+            rootMessage = localizeFieldError(errorData.jobwalls, locale);
             form.setError("root", {
               type: "server",
-              message: errorData.jobwalls,
+              message: rootMessage,
             });
             hasFieldErrors = true;
           } else if (Array.isArray(errorData.jobwalls)) {
             errorData.jobwalls.forEach((jobwallErrors: any, index: number) => {
               if (typeof jobwallErrors === "string") {
+                rootMessage = localizeFieldError(jobwallErrors, locale);
                 form.setError("root", {
                   type: "server",
-                  message: jobwallErrors,
+                  message: rootMessage,
                 });
                 hasFieldErrors = true;
               } else if (jobwallErrors && typeof jobwallErrors === "object") {
                 Object.keys(jobwallErrors).forEach((field) => {
-                  const fieldErrors = jobwallErrors[field];
-                  const errorMessage = Array.isArray(fieldErrors)
-                    ? fieldErrors[0]
-                    : typeof fieldErrors === "string"
-                    ? fieldErrors
-                    : String(fieldErrors);
-
+                  const errorMessage = localizeFieldError(
+                    jobwallErrors[field],
+                    locale
+                  );
                   form.setError(`jobwalls.${index}.${field}` as any, {
                     type: "server",
                     message: errorMessage,
@@ -322,13 +376,10 @@ export function Stage4Form({
                 !isNaN(index)
               ) {
                 Object.keys(jobwallErrors).forEach((field) => {
-                  const fieldErrors = jobwallErrors[field];
-                  const errorMessage = Array.isArray(fieldErrors)
-                    ? fieldErrors[0]
-                    : typeof fieldErrors === "string"
-                    ? fieldErrors
-                    : String(fieldErrors);
-
+                  const errorMessage = localizeFieldError(
+                    jobwallErrors[field],
+                    locale
+                  );
                   form.setError(`jobwalls.${index}.${field}` as any, {
                     type: "server",
                     message: errorMessage,
@@ -339,104 +390,47 @@ export function Stage4Form({
             });
           }
         }
-        
+
         // Handle description errors
-        if (errorData.description && typeof errorData.description === 'object') {
+        if (errorData.description && typeof errorData.description === "object") {
           Object.keys(errorData.description).forEach((field) => {
-            const fieldErrors = errorData.description[field];
-            const errorMessage = Array.isArray(fieldErrors) 
-              ? fieldErrors[0] 
-              : typeof fieldErrors === 'string' 
-              ? fieldErrors 
-              : String(fieldErrors);
-            
+            const errorMessage = localizeFieldError(
+              errorData.description[field],
+              locale
+            );
             form.setError(`description.${field}` as any, {
-              type: 'server',
+              type: "server",
               message: errorMessage,
             });
             hasFieldErrors = true;
           });
         }
-        
+
         // Handle general errors (like detail field, non_field_errors, etc.)
         if (!hasFieldErrors) {
-          if (errorData.detail && typeof errorData.detail === 'string') {
-            form.setError('root', {
-              type: 'server',
-              message: errorData.detail,
-            });
-            hasFieldErrors = true;
-          } else if (errorData.non_field_errors) {
-            const nonFieldErrors = Array.isArray(errorData.non_field_errors) 
-              ? errorData.non_field_errors[0] 
-              : errorData.non_field_errors;
-            form.setError('root', {
-              type: 'server',
-              message: typeof nonFieldErrors === 'string' ? nonFieldErrors : String(nonFieldErrors),
-            });
-            hasFieldErrors = true;
-          } else if (errorData.message && typeof errorData.message === 'string') {
-            form.setError('root', {
-              type: 'server',
-              message: errorData.message,
+          if (
+            (errorData.detail && typeof errorData.detail === "string") ||
+            errorData.non_field_errors ||
+            (errorData.message && typeof errorData.message === "string")
+          ) {
+            rootMessage = formatApiErrorMessage(error, locale);
+            form.setError("root", {
+              type: "server",
+              message: rootMessage,
             });
             hasFieldErrors = true;
           }
         }
-        
-        // If we set field errors, show a toast with actual error details and return
+
         if (hasFieldErrors) {
-          // Build error message from the actual errors
-          let errorMessage = "Please fix the form errors";
-          if (errorData.detail && typeof errorData.detail === 'string') {
-            errorMessage = errorData.detail;
-          } else if (errorData.non_field_errors) {
-            const nonFieldErrors = Array.isArray(errorData.non_field_errors) 
-              ? errorData.non_field_errors[0] 
-              : errorData.non_field_errors;
-            errorMessage = typeof nonFieldErrors === 'string' ? nonFieldErrors : String(nonFieldErrors);
-          } else {
-            // Try to extract first error message from any field with field path
-            const extractFirstError = (obj: any, path: string = ""): { message: string; path: string } | null => {
-              for (const key in obj) {
-                const value = obj[key];
-                const currentPath = path ? `${path}.${key}` : key;
-                if (Array.isArray(value) && value.length > 0) {
-                  const msg = typeof value[0] === 'string' ? value[0] : String(value[0]);
-                  return { message: msg, path: currentPath };
-                } else if (typeof value === 'string' && value) {
-                  return { message: value, path: currentPath };
-                } else if (typeof value === 'object' && value !== null) {
-                  const nested = extractFirstError(value, currentPath);
-                  if (nested) return nested;
-                }
-              }
-              return null;
-            };
-            const firstError = extractFirstError(errorData);
-            if (firstError) {
-              errorMessage = `${firstError.path}: ${firstError.message}`;
-            }
-          }
-          toast.error(errorMessage);
+          toast.error(rootMessage || t("exhibitor.form.validationError"));
           return;
         }
-        
-        // If error format is completely unexpected, show the raw error
-        console.error('Unexpected error format:', errorData);
-        let errorMessage = t("exhibitor.form.saveError") || "An error occurred";
-        if (errorData.detail) {
-          errorMessage = typeof errorData.detail === 'string' ? errorData.detail : String(errorData.detail);
-        } else if (errorData.message) {
-          errorMessage = typeof errorData.message === 'string' ? errorData.message : String(errorData.message);
-        } else {
-          // Show the JSON stringified error so user can see what's wrong
-          errorMessage = JSON.stringify(errorData);
-        }
-        toast.error(errorMessage);
+
+        toast.error(formatApiErrorMessage(error, locale));
         return;
       }
-      
+
       // Re-throw other errors
       throw error;
     }
@@ -488,7 +482,7 @@ export function Stage4Form({
         if (errorData.detail) {
           form.setError("root", {
             type: "server",
-            message: String(errorData.detail),
+            message: formatApiErrorMessage(error, locale),
           });
           return;
         }
@@ -504,7 +498,12 @@ export function Stage4Form({
 
   return (
     <>
-    <form onSubmit={form.handleSubmit(handleFormSubmit)} className="space-y-6">
+    <form
+      onSubmit={form.handleSubmit(handleFormSubmit, () => {
+        toast.error(t("exhibitor.form.validationError"));
+      })}
+      className="space-y-6"
+    >
       {!disabled && !isAccepted && (
         <div>
           <StageDraftSaveButton
@@ -565,8 +564,9 @@ export function Stage4Form({
           </FieldLabel>
           <div className="relative">
             <input
+              ref={logoInputRef}
               type="file"
-              accept="image/*"
+              accept={CATALOGUE_LOGO_ACCEPT}
               onChange={(e) => {
                 const file = e.target.files?.[0] || null;
                 handleFileChange(file);
@@ -614,6 +614,11 @@ export function Stage4Form({
               ? t("exhibitor.form.replaceFile") ||
                 "Upload a new file to replace the current one"
               : t("exhibitor.form.selectFile") || "Select a file to upload"}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {t("exhibitor.form.catalogueLogoHint", {
+              maxMb: String(CATALOGUE_LOGO_MAX_MB),
+            })}
           </p>
           {form.formState.errors.description?.logo_file && (
             <FieldError>

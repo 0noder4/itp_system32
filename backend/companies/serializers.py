@@ -1,3 +1,5 @@
+import os
+
 from rest_framework import serializers
 from django.conf import settings
 from django.utils import timezone
@@ -785,9 +787,34 @@ class JobwallSerializer(serializers.ModelSerializer):
 
 # ETAP 5: Inne dane
 
+def _resolve_request_language(request, company=None) -> str:
+    """Resolve active UI language from Accept-Language header, user profile, or company."""
+    if request is not None:
+        header = ''
+        if hasattr(request, 'headers') and request.headers:
+            header = request.headers.get('Accept-Language', '') or ''
+        if not header and hasattr(request, 'META') and isinstance(request.META, dict):
+            header = request.META.get('HTTP_ACCEPT_LANGUAGE', '') or ''
+        if header:
+            primary = header.split(',')[0].strip().split(';')[0].strip().lower()[:2]
+            if primary in ('pl', 'en'):
+                return primary
+        user = getattr(request, 'user', None)
+        user_lang = getattr(user, 'language', None) if user else None
+        if user_lang in ('pl', 'en'):
+            return user_lang
+    company_lang = getattr(company, 'language', None) if company else None
+    if company_lang == 'en':
+        return 'en'
+    return 'pl'
+
+
 class DescriptionSerializer(serializers.ModelSerializer):
     # Keep in sync with frontend CATALOGUE_DESCR_MAX_CHARS (print catalogue fit).
     CATALOGUE_DESCR_MAX_CHARS = 1700
+    # Keep in sync with frontend CATALOGUE_LOGO_MAX_BYTES / CATALOGUE_LOGO_ALLOWED_EXTENSIONS.
+    CATALOGUE_LOGO_MAX_BYTES = 10 * 1024 * 1024  # 10 MB
+    CATALOGUE_LOGO_ALLOWED_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.webp', '.svg')
 
     class Meta:
         model = Description
@@ -804,6 +831,35 @@ class DescriptionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 f"Catalogue description must be at most "
                 f"{self.CATALOGUE_DESCR_MAX_CHARS} characters."
+            )
+        return value
+
+    def validate_logo_file(self, value):
+        if not value:
+            return value
+        lang = _resolve_request_language(
+            self.context.get('request'), self.context.get('company')
+        )
+
+        ext = os.path.splitext(str(getattr(value, 'name', '') or ''))[1].lower()
+        if ext not in self.CATALOGUE_LOGO_ALLOWED_EXTENSIONS:
+            if lang == 'en':
+                raise serializers.ValidationError(
+                    "Unsupported logo format. Allowed formats: PNG, JPG, JPEG, WEBP, SVG."
+                )
+            raise serializers.ValidationError(
+                "Nieobsługiwany format pliku logo. Dozwolone formaty: PNG, JPG, JPEG, WEBP, SVG."
+            )
+
+        size = getattr(value, 'size', None)
+        if size is not None and size > self.CATALOGUE_LOGO_MAX_BYTES:
+            max_mb = self.CATALOGUE_LOGO_MAX_BYTES // (1024 * 1024)
+            if lang == 'en':
+                raise serializers.ValidationError(
+                    f"Logo file is too large (max {max_mb} MB)."
+                )
+            raise serializers.ValidationError(
+                f"Plik logo jest za duży (maksymalnie {max_mb} MB)."
             )
         return value
 
@@ -1275,7 +1331,7 @@ class Stage4Serializer(serializers.Serializer):
             max_extra = int(s.jobwall_max_extra_offers)
             max_total = free_count + max_extra
             if len(attrs['jobwalls']) > max_total:
-                lang = getattr(company, 'language', 'pl')
+                lang = _resolve_request_language(request, company)
                 if lang == 'en':
                     msg = (
                         f"Maximum number of JobWall offers for this package is {max_total} "

@@ -116,6 +116,10 @@ export function useTranslation() {
   return { t, locale };
 }
 
+export function useOptionalLocale(): Locale {
+  return React.useContext(LanguageContext)?.locale ?? "en";
+}
+
 // Helper to set language from user profile (used after login)
 export function setLanguageFromProfile(language: string) {
   if (language === "en" || language === "pl") {

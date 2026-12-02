@@ -3,6 +3,11 @@
 import React from "react";
 import { useForm, Controller, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { toast } from "sonner";
+import {
+  formatApiErrorMessage,
+  localizeFieldError,
+} from "@/lib/error-messages";
 import { useTranslation } from "@/lib/i18n";
 import { Stage5Data, AttendanceOption } from "@/lib/types";
 import { stage5Schema, Stage5FormData } from "./schemas";
@@ -64,7 +69,7 @@ export function Stage5Form({
   disabled = false,
   isAccepted = false,
 }: Stage5FormProps) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [showSubmitDialog, setShowSubmitDialog] = React.useState(false);
   const [pendingFormData, setPendingFormData] =
     React.useState<Stage5FormData | null>(null);
@@ -165,19 +170,18 @@ export function Stage5Form({
     { value: "none", label: t("exhibitor.form.attendanceNone") },
   ];
 
-  const applyServerErrors = (errorData: Record<string, unknown>) => {
+  const applyServerErrors = (
+    error: unknown,
+    errorData: Record<string, unknown>
+  ) => {
     let hasFieldErrors = false;
 
     if (errorData.final_data && typeof errorData.final_data === "object") {
       Object.keys(errorData.final_data as object).forEach((field) => {
-        const fieldErrors = (errorData.final_data as Record<string, unknown>)[
-          field
-        ];
-        const errorMessage = Array.isArray(fieldErrors)
-          ? fieldErrors[0]
-          : typeof fieldErrors === "string"
-            ? fieldErrors
-            : String(fieldErrors);
+        const errorMessage = localizeFieldError(
+          (errorData.final_data as Record<string, unknown>)[field],
+          locale
+        );
 
         form.setError(`final_data.${field}` as any, {
           type: "server",
@@ -193,12 +197,10 @@ export function Stage5Form({
         lunchesErrors.forEach((lunchErrors: Record<string, unknown>, index) => {
           if (lunchErrors && typeof lunchErrors === "object") {
             Object.keys(lunchErrors).forEach((field) => {
-              const fieldErrors = lunchErrors[field];
-              const errorMessage = Array.isArray(fieldErrors)
-                ? fieldErrors[0]
-                : typeof fieldErrors === "string"
-                  ? fieldErrors
-                  : String(fieldErrors);
+              const errorMessage = localizeFieldError(
+                lunchErrors[field],
+                locale
+              );
 
               form.setError(`lunches.${index}.${field}` as any, {
                 type: "server",
@@ -216,12 +218,10 @@ export function Stage5Form({
         (exhibitorErrors: Record<string, unknown>, index: number) => {
           if (exhibitorErrors && typeof exhibitorErrors === "object") {
             Object.keys(exhibitorErrors).forEach((field) => {
-              const fieldErrors = exhibitorErrors[field];
-              const errorMessage = Array.isArray(fieldErrors)
-                ? fieldErrors[0]
-                : typeof fieldErrors === "string"
-                  ? fieldErrors
-                  : String(fieldErrors);
+              const errorMessage = localizeFieldError(
+                exhibitorErrors[field],
+                locale
+              );
 
               form.setError(`exhibitors.${index}.${field}` as any, {
                 type: "server",
@@ -234,12 +234,18 @@ export function Stage5Form({
       );
     }
 
+    let rootToast: string | null = null;
     if (errorData.detail && typeof errorData.detail === "string") {
+      rootToast = formatApiErrorMessage(error, locale);
       form.setError("root", {
         type: "server",
-        message: errorData.detail,
+        message: rootToast,
       });
       hasFieldErrors = true;
+    }
+
+    if (hasFieldErrors) {
+      toast.error(rootToast || t("exhibitor.form.validationError"));
     }
 
     return hasFieldErrors;
@@ -255,7 +261,7 @@ export function Stage5Form({
       if (
         axiosError.response?.status === 400 &&
         axiosError.response?.data &&
-        applyServerErrors(axiosError.response.data)
+        applyServerErrors(error, axiosError.response.data)
       ) {
         setShowSubmitDialog(false);
         setPendingFormData(null);
@@ -340,7 +346,7 @@ export function Stage5Form({
       if (error.response?.status === 400 && error.response?.data?.detail) {
         form.setError("root", {
           type: "server",
-          message: String(error.response.data.detail),
+          message: formatApiErrorMessage(error, locale),
         });
         return;
       }
@@ -415,7 +421,9 @@ export function Stage5Form({
   return (
     <>
       <form
-        onSubmit={form.handleSubmit(handleValidSubmit)}
+        onSubmit={form.handleSubmit(handleValidSubmit, () => {
+          toast.error(t("exhibitor.form.validationError"));
+        })}
         className="space-y-6"
       >
         {!disabled && !isAccepted && (

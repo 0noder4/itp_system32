@@ -9,6 +9,7 @@ import {
   refreshAccessToken,
   isTokenExpired,
 } from "./auth";
+import { getStoredLanguage } from "./i18n";
 
 // Get API base URL from environment variable or use default
 // For client-side requests, always use the hostname (browser can't access Docker service names)
@@ -112,6 +113,10 @@ apiClient.interceptors.request.use(
     // If data is FormData, remove Content-Type header to let browser set it with boundary
     if (config.data instanceof FormData && config.headers) {
       delete config.headers["Content-Type"];
+    }
+
+    if (typeof window !== "undefined" && config.headers) {
+      config.headers["Accept-Language"] = getStoredLanguage();
     }
 
     // Skip token logic for public endpoints

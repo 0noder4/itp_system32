@@ -313,7 +313,7 @@
         "label": "Status zaproszenia",
         "accepted": "Zaproszenie zaakceptowane",
         "expired": "Zaproszenie wygasło",
-        "notAccepted": "Zaproszenie nie zaakceptowane",
+        "notAccepted": "Zaproszenie nie zrealizowane",
         "cancelled": "Zaproszenie anulowane",
         "resigned": "Firma rezygnuje"
       },
@@ -332,6 +332,17 @@
         "errorDescription": "Wystąpił błąd podczas anulowania zaproszenia. Spróbuj ponownie.",
         "alreadyAccepted": "Nie można anulować zaakceptowanego zaproszenia",
         "alreadyCancelled": "Zaproszenie jest już anulowane"
+      },
+      "delete": {
+        "button": "Usuń zaproszenie",
+        "confirmTitle": "Trwale usunąć zaproszenie?",
+        "confirmMessage": "To anulowane zaproszenie zostanie trwale usunięte z systemu. Tej operacji nie można cofnąć.",
+        "resignedWarning": "Uwaga: to zaproszenie ma status „Firma rezygnuje”. Po jego usunięciu logistyka straci informację o rezygnacji tej firmy (w tym w arkuszach i podsumowaniach).",
+        "confirmButton": "Tak, usuń trwale",
+        "success": "Zaproszenie usunięte",
+        "successDescription": "Anulowane zaproszenie zostało trwale usunięte.",
+        "error": "Nie udało się usunąć zaproszenia",
+        "errorDescription": "Wystąpił błąd podczas usuwania zaproszenia. Spróbuj ponownie."
       },
       "table": {
         "id": "ID",
@@ -511,6 +522,7 @@
       "invalidUrl": "Proszę podać prawidłowy adres URL lub adres e-mail",
       "saveSuccess": "Formularz zapisany pomyślnie",
       "saveError": "Nie udało się zapisać formularza. Proszę spróbować ponownie.",
+      "validationError": "Popraw zaznaczone pola w formularzu.",
       "rejectionReason": "Powód odrzucenia:",
       "pendingReviewMessage": "Ten etap oczekuje na weryfikację i nie może być edytowany. Proszę poczekać na opinię zespołu.",
       "draftSavedMessage": "Zapisano wersję roboczą. Proszę przesłać etap przyciskiem „Prześlij”, gdy będzie gotowy do weryfikacji.",
@@ -672,6 +684,9 @@
       "catalogueDescriptionLink": "Katalog",
       "catalogueDescriptionAfter": ") to lista wszystkich wystawców Inżynierskich Targów Pracy. Prosimy zadbać o widoczność swojej firmy i przesłać angażujący opis firmy oraz logo.",
       "uploadCatalogueLogo": "Prześlij logo do katalogu",
+      "catalogueLogoHint": "Dozwolone formaty: PNG, JPG, WEBP, SVG (maks. {maxMb} MB).",
+      "catalogueLogoInvalidFormat": "Nieobsługiwany format pliku. Dozwolone formaty logo: PNG, JPG, WEBP, SVG.",
+      "catalogueLogoTooLarge": "Plik logo jest za duży. Maksymalny rozmiar to {maxMb} MB.",
       "finalData": "Dane końcowe",
       "needsParking": "Potrzebujemy wjazdu na parking",
       "electricDevices": "Urządzenia elektryczne podczas targów",

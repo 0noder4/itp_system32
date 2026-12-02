@@ -46,9 +46,9 @@ const STATUS_CONFIG: Record<
   },
   in_progress: {
     icon: FileText,
-    color: "text-warning dark:text-warning-foreground",
-    bgColor: "bg-warning/10 dark:bg-warning/20",
-    borderColor: "border-warning/20 dark:border-warning/30",
+    color: "text-amber-900 dark:text-amber-200",
+    bgColor: "bg-amber-100/80 dark:bg-amber-500/20",
+    borderColor: "border-amber-300 dark:border-amber-400/40",
     labelKey: "exhibitor.status.inProgress",
   },
   pending_approval: {
@@ -131,9 +131,9 @@ function StageCard({
           days: diffDays,
           unit: unit,
         }),
-        bgColor: "bg-warning/10 dark:bg-warning/20",
-        textColor: "text-warning dark:text-warning-foreground",
-        borderColor: "border-warning/20 dark:border-warning/30",
+        bgColor: "bg-amber-100/80 dark:bg-amber-500/20",
+        textColor: "text-amber-900 dark:text-amber-200",
+        borderColor: "border-amber-300 dark:border-amber-400/40",
       };
     }
   }, [stage.deadline, t, locale]);

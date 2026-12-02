@@ -308,6 +308,36 @@ export const JOBWALL_BODY_MAX_CHARS = 2000;
 /** Max length of company catalogue description (print catalogue fit). */
 export const CATALOGUE_DESCR_MAX_CHARS = 1700;
 
+export const CATALOGUE_LOGO_MAX_MB = 10;
+export const CATALOGUE_LOGO_MAX_BYTES = CATALOGUE_LOGO_MAX_MB * 1024 * 1024;
+export const CATALOGUE_LOGO_ALLOWED_EXTENSIONS = [
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".svg",
+] as const;
+export const CATALOGUE_LOGO_ACCEPT =
+  ".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml";
+
+export function validateCatalogueLogoFile(
+  file: File
+): "format" | "size" | null {
+  const extMatch = file.name.toLowerCase().match(/\.[^.]+$/);
+  const ext = extMatch ? extMatch[0] : "";
+  if (
+    !CATALOGUE_LOGO_ALLOWED_EXTENSIONS.includes(
+      ext as (typeof CATALOGUE_LOGO_ALLOWED_EXTENSIONS)[number]
+    )
+  ) {
+    return "format";
+  }
+  if (file.size > CATALOGUE_LOGO_MAX_BYTES) {
+    return "size";
+  }
+  return null;
+}
+
 export const stage4Schema = z.object({
   jobwalls: z
     .array(
@@ -386,6 +416,24 @@ export const stage4Schema = z.object({
         path: ["logo_file"],
       }
     )
+    .superRefine((data, ctx) => {
+      if (!(data.logo_file instanceof File)) return;
+      const err = validateCatalogueLogoFile(data.logo_file);
+      if (err === "format") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "Unsupported file format. Allowed logo formats: PNG, JPG, WEBP, SVG.",
+          path: ["logo_file"],
+        });
+      } else if (err === "size") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Logo file is too large. Maximum size is ${CATALOGUE_LOGO_MAX_MB} MB.`,
+          path: ["logo_file"],
+        });
+      }
+    })
     .nullable()
     .optional(),
 });
