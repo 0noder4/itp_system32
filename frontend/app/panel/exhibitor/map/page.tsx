@@ -88,10 +88,11 @@ export default function MapPage() {
     if (!mapSvgRef.current || !standNumber || downloading) return;
     const dayNum = selectedDay === "day1" ? "1" : "2";
     const safeStand = standNumber.replace(/[^a-zA-Z0-9_-]/g, "");
+    const standSuffix = safeStand ? `-${safeStand}` : "";
     const filename =
       locale === "en"
-        ? `itp-map-day-${dayNum}-${safeStand}.png`
-        : `mapa-itp-dzien-${dayNum}-${safeStand}.png`;
+        ? `itp-map-day-${dayNum}${standSuffix}.png`
+        : `mapa-itp-dzien-${dayNum}${standSuffix}.png`;
 
     setDownloading(true);
     try {

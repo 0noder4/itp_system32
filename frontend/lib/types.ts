@@ -7,6 +7,8 @@ export interface Company {
   language?: "en" | "pl";
   planned_stand_size?: string | null;
   planned_days_count?: number | null;
+  planned_days?: "day1" | "day2" | "both" | "" | null;
+  early_bird_discount?: boolean;
   extra_cost?: string;
   extra_cost_description?: string;
   representative: number | null;
@@ -80,6 +82,8 @@ export interface CompanyInvitation {
   company_status: "main" | "partner" | "basic";
   planned_stand_size?: string | null;
   planned_days_count?: number | null;
+  planned_days?: "day1" | "day2" | "both" | "" | null;
+  early_bird_discount?: boolean;
   created_at: string;
   updated_at: string;
   expires_at: string;

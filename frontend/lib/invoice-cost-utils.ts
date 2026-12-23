@@ -40,6 +40,10 @@ export interface CompanyCostSummary {
     pending_stand_assignment: boolean;
     planned_from_invitation?: boolean;
     individual_pricing: boolean;
+    cost_before_discount?: string;
+    discount_applied?: boolean;
+    discount_percent?: number;
+    discount_amount?: string;
     cost: string;
   };
   equipment: {

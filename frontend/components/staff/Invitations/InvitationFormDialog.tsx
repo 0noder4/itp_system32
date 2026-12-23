@@ -1,12 +1,13 @@
 "use client";
 
 import React from "react";
+import useSWR from "swr";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import * as z from "zod";
 import { UserPlus } from "lucide-react";
-import { apiClient } from "@/lib/api";
+import { apiClient, fetcher } from "@/lib/api";
 import { getUserType } from "@/lib/auth";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -91,7 +92,8 @@ type InviteFormValues = {
   company_name: string;
   company_status: "main" | "partner" | "basic";
   planned_stand_size: "" | "podstawowy" | "standardowy" | "rozszerzony";
-  planned_days_count: "1" | "2";
+  planned_days: "day1" | "day2" | "both";
+  early_bird_discount: boolean;
   language: "en" | "pl";
 };
 
@@ -111,13 +113,25 @@ export function InvitationFormDialog({ onSuccess }: InvitationFormDialogProps) {
   const targetRef = React.useRef(target);
   targetRef.current = target;
 
+  const { data: editionData } = useSWR<{
+    edition_number?: number;
+    day1_date?: string | null;
+    day2_date?: string | null;
+    early_bird_discount_percent?: number;
+    early_bird_discount_deadline?: string | null;
+    early_bird_discount_default?: boolean;
+  }>(isOpen ? "/api/edition/" : null, fetcher);
+
+  const [discountTouched, setDiscountTouched] = React.useState(false);
+
   const form = useForm<InviteFormValues>({
     defaultValues: {
       email: "",
       company_name: "",
       company_status: "basic",
       planned_stand_size: "",
-      planned_days_count: "2",
+      planned_days: "both",
+      early_bird_discount: false,
       language: "pl",
     },
     resolver: async (values, context, options) => {
@@ -136,7 +150,8 @@ export function InvitationFormDialog({ onSuccess }: InvitationFormDialogProps) {
                 "standardowy",
                 "rozszerzony",
               ]),
-              planned_days_count: z.enum(["1", "2"]),
+              planned_days: z.enum(["day1", "day2", "both"]),
+              early_bird_discount: z.boolean(),
               language: z.enum(["en", "pl"]),
             })
           : z.object({
@@ -161,23 +176,33 @@ export function InvitationFormDialog({ onSuccess }: InvitationFormDialogProps) {
                 "standardowy",
                 "rozszerzony",
               ]),
-              planned_days_count: z.enum(["1", "2"]),
+              planned_days: z.enum(["day1", "day2", "both"]),
+              early_bird_discount: z.boolean(),
               language: z.enum(["en", "pl"]),
             });
       return zodResolver(schema)(values, context, options);
     },
   });
 
+  React.useEffect(() => {
+    if (!isOpen || discountTouched || editionData?.early_bird_discount_default === undefined) {
+      return;
+    }
+    form.setValue("early_bird_discount", Boolean(editionData.early_bird_discount_default));
+  }, [isOpen, discountTouched, editionData?.early_bird_discount_default, form]);
+
   const watchCompanyStatus = form.watch("company_status");
   const watchPlannedStandSize = form.watch("planned_stand_size");
 
   const resetAll = () => {
+    setDiscountTouched(false);
     form.reset({
       email: "",
       company_name: "",
       company_status: "basic",
       planned_stand_size: "",
-      planned_days_count: "2",
+      planned_days: "both",
+      early_bird_discount: Boolean(editionData?.early_bird_discount_default),
       language: "pl",
     });
     setTarget("company");
@@ -203,9 +228,13 @@ export function InvitationFormDialog({ onSuccess }: InvitationFormDialogProps) {
           company_name: data.company_name,
           company_status: data.company_status,
           planned_stand_size: isBasicWithSize ? data.planned_stand_size : "",
+          planned_days: isBasicWithSize ? data.planned_days : "",
           planned_days_count: isBasicWithSize
-            ? Number(data.planned_days_count)
+            ? data.planned_days === "both"
+              ? 2
+              : 1
             : null,
+          early_bird_discount: data.early_bird_discount,
           language: data.language,
         });
         toast.success(t("companies.invite.success"), {
@@ -438,7 +467,7 @@ export function InvitationFormDialog({ onSuccess }: InvitationFormDialogProps) {
                     />
                     {watchPlannedStandSize !== "" && (
                       <Controller
-                        name="planned_days_count"
+                        name="planned_days"
                         control={form.control}
                         render={({ field }) => (
                           <Field>
@@ -451,11 +480,22 @@ export function InvitationFormDialog({ onSuccess }: InvitationFormDialogProps) {
                               disabled={isSubmitting}
                               className={nativeSelectClassName}
                             >
-                              <option value="2">
-                                {t("companies.invite.twoDays")}
+                              <option value="both">
+                                {t("companies.invite.bothDays")}
                               </option>
-                              <option value="1">
-                                {t("companies.invite.oneDay")}
+                              <option value="day1">
+                                {editionData?.day1_date
+                                  ? t("companies.invite.day1WithDate", {
+                                      date: editionData.day1_date,
+                                    })
+                                  : t("companies.invite.day1")}
+                              </option>
+                              <option value="day2">
+                                {editionData?.day2_date
+                                  ? t("companies.invite.day2WithDate", {
+                                      date: editionData.day2_date,
+                                    })
+                                  : t("companies.invite.day2")}
                               </option>
                             </select>
                           </Field>
@@ -464,6 +504,38 @@ export function InvitationFormDialog({ onSuccess }: InvitationFormDialogProps) {
                     )}
                   </>
                 )}
+                <Controller
+                  name="early_bird_discount"
+                  control={form.control}
+                  render={({ field }) => (
+                    <label className="flex items-start gap-2 rounded-md border p-3 text-sm cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(field.value)}
+                        onChange={(e) => {
+                          setDiscountTouched(true);
+                          field.onChange(e.target.checked);
+                        }}
+                        disabled={isSubmitting}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[#DB5ABA]"
+                      />
+                      <span>
+                        <span className="font-medium text-foreground block">
+                          {t("companies.invite.earlyBirdDiscountLabel", {
+                            percent: editionData?.early_bird_discount_percent ?? 10,
+                          })}
+                        </span>
+                        <span className="text-xs text-muted-foreground block mt-0.5">
+                          {editionData?.early_bird_discount_deadline
+                            ? t("companies.invite.earlyBirdDiscountHintWithDate", {
+                                date: editionData.early_bird_discount_deadline,
+                              })
+                            : t("companies.invite.earlyBirdDiscountHint")}
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                />
               </>
             )}
             <Controller

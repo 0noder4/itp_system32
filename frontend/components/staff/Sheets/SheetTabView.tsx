@@ -228,8 +228,11 @@ export function SheetTabView({
         confirmedRef.current = next;
         return next;
       });
+      if (values.some((v) => v.columnKey.startsWith("money."))) {
+        void mutate();
+      }
     },
-    []
+    [mutate]
   );
 
   const columnLabel = React.useCallback(

@@ -13,13 +13,22 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function sanitizePngFilename(filename: string): string {
+  const cleaned = filename.trim().replace(/[<>:"/\\|?*]+/g, "_");
+  if (!cleaned) return "mapa-itp.png";
+  return cleaned.toLowerCase().endsWith(".png") ? cleaned : `${cleaned}.png`;
+}
+
 function triggerDownload(url: string, filename: string): void {
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = sanitizePngFilename(filename);
+  link.style.display = "none";
   document.body.appendChild(link);
   link.click();
-  document.body.removeChild(link);
+  window.setTimeout(() => {
+    link.parentNode?.removeChild(link);
+  }, 1000);
 }
 
 /**
@@ -113,11 +122,12 @@ export async function downloadMapSvgAsPng(
   );
 
   if (pngBlob) {
-    const pngUrl = URL.createObjectURL(pngBlob);
+    const typedBlob = new Blob([pngBlob], { type: "image/png" });
+    const pngUrl = URL.createObjectURL(typedBlob);
     try {
       triggerDownload(pngUrl, options.filename);
     } finally {
-      window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+      window.setTimeout(() => URL.revokeObjectURL(pngUrl), 60000);
     }
     return;
   }

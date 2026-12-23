@@ -200,12 +200,28 @@ export function InvitationDetailSheet({
                           `companies.stand.sizes.${invitation.planned_stand_size}`
                         )}{" "}
                         ·{" "}
-                        {invitation.planned_days_count === 1
-                          ? t("companies.invite.oneDay")
-                          : t("companies.invite.twoDays")}
+                        {invitation.planned_days === "day1"
+                          ? t("companies.invite.day1")
+                          : invitation.planned_days === "day2"
+                            ? t("companies.invite.day2")
+                            : invitation.planned_days === "both"
+                              ? t("companies.invite.bothDays")
+                              : invitation.planned_days_count === 1
+                                ? t("companies.invite.oneDay")
+                                : t("companies.invite.twoDays")}
                       </p>
                     </div>
                   )}
+                {invitation.early_bird_discount && (
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground mb-1">
+                      {t("companies.invite.earlyBirdDiscountBadgeTitle")}
+                    </p>
+                    <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                      {t("companies.invite.earlyBirdDiscountBadgeValue")}
+                    </p>
+                  </div>
+                )}
                 <div>
                   <p className="text-sm font-medium text-muted-foreground mb-1">
                     {t("companies.invitations.status.label")}

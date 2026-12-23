@@ -13,6 +13,25 @@ export type UpdateOverviewEntry = {
 
 export const updateOverviews: readonly UpdateOverviewEntry[] = [
   {
+    releaseDate: "2026-12-24",
+    highlights: [
+      "Powiadomienia dla firm: administrator może wysyłać ogłoszenia (PL/EN) z przyciskami CTA, blokadą czasową przy pierwszym wyświetleniu, opcjonalną wysyłką e-mail, kolejką automatyczną dla nowo zarejestrowanych firm oraz późniejszym rozszerzaniem grona odbiorców. Wystawcy widzą nowe komunikaty po zalogowaniu oraz w dzwonku powiadomień.",
+      "Powiadomienia systemowe i podgląd dla staff: akceptacja lub odrzucenie etapu, przypisanie stoiska, przypomnienia i publikacja wizytówki na stronie targów trafiają automatycznie do dzwonka firmy. FR i Opiekun widzą wysłane ogłoszenia dotyczące swoich firm w trybie tylko do odczytu.",
+      "Rabat za wczesne zgłoszenie (early bird) i planowane dni: dodano obsługę rabatu procentowego na pakiet lub stoisko (bez wyposażenia i dodatków, z darmową ofertą JobWall dla Wystawcy) oraz wybór planowanych dni udziału (Dzień 1 / Dzień 2 / Oba dni) w zaproszeniach, tabeli firm, arkuszu FR Rozliczenia, podsumowaniu kosztów wystawcy i PDF zamówienia.",
+      "Przypisanie stoiska i eksport na stronę: dodano okno potwierdzenia przy zapisie stoiska z wyborem, czy wysłać powiadomienie do firmy (wyłączone przy braku zmian). Uproszczono dialog eksportu na stronę do bezpośredniej publikacji z opcjonalnym powiadomieniem w systemie i e-mailem oraz ostrzeżeniem przy błędach wysyłki maila.",
+      "Usprawnienia panelu i maili: ujednolicono stopki wiadomości e-mail (wskazują bezpośrednio opiekuna firmy), dodano nieprzeczytany Przegląd aktualizacji w dzwonku staff, poprawiono szerokości nagłówków arkuszy z zawijaniem na dwie linie oraz niezawodność pobierania mapy stoisk jako PNG.",
+    ],
+    worthChecking: [
+      "Dzwonek staff -> sprawdź zakładki powiadomień (oraz u admina przyciski Nowe dla firm i Kolejka automatyczna) i pozycję Przegląd aktualizacji.",
+      "Panel FR -> Zaproś firmę -> sprawdź domyślny checkbox rabatu early bird oraz wybór planowanych dni z datami edycji.",
+      "Panel FR -> Szczegóły firmy -> Edytuj stoisko -> zapisz bez zmian i sprawdź okno potwierdzenia (checkbox powiadomienia zablokowany przy braku zmian).",
+      "Arkusze -> FR -> Rozliczenia -> sprawdź kolumny Planowany rozmiar, Planowane dni, Rabat oraz odświeżanie sum po edycji.",
+      "Panel FR -> Eksportuj na stronę -> sprawdź w oknie potwierdzenia wyłącznie dwa przełączniki (powiadomienie w systemie oraz e-mail).",
+      "Panel firmy -> Dzwonek powiadomień oraz Mapa -> sprawdź odbiór powiadomień i pobieranie mapy jako PNG.",
+      "Po zalogowaniu -> przegląd aktualizacji -> data 24.12.2026.",
+    ],
+  },
+  {
     releaseDate: "2026-12-02",
     highlights: [
       "Przygotowanie do udostępnienia firmom: system został całościowo uporządkowany i dopracowany pod kątem startu rejestracji oraz codziennej pracy wystawców i zespołu.",
@@ -192,20 +211,6 @@ export const updateOverviews: readonly UpdateOverviewEntry[] = [
       "Panel FR → zaznacz kilka firm → Eksportuj na stronę → kolory statusów → rozwiń „Potrzebujesz pomocy?”.",
       "Panel staff → Eksportuj na stronę → Dalej → oba przełączniki publikacji zaznaczone → Wyślij → karta, oferty i mapa widoczne w katalogu na stronie.",
       "Panel staff → zaznacz firmę już wysłaną → Usuń ze strony → potwierdź → sprawdź, że zniknęła z katalogu publicznego.",
-    ],
-  },
-  {
-    releaseDate: "2026-11-06",
-    highlights: [
-      "Eksport katalogu na stronę targów: przycisk „Eksportuj na stronę” pod przypomnieniami — wysyła opis, logo, stoiska i oferty pracy z etapu 4.",
-      "Podgląd eksportu wygląda jak karta firmy w katalogu na stronie (te same fonty, kolory, mapki bez numerów). Oferty pracy można kliknąć i zobaczyć jak na stronie ofert.",
-      "Podgląd ostrzega, gdy link aplikacji w ofercie nie zadziała na stronie (nie jest e-mailem ani linkiem https://) oraz gdy oferta usunięta w systemie zniknie ze strony.",
-      "Po akceptacji etapu 4 pojawia się ten sam dialog (można odłożyć i wysłać później z listy firm).",
-    ],
-    worthChecking: [
-      "Panel staff → zaznacz firmę z zaakceptowanym etapem 4 → Eksportuj na stronę → porównaj podgląd z katalogiem na stronie → Wyślij.",
-      "Podgląd eksportu → kliknij ofertę pracy → sprawdź treść i przycisk Aplikuj → Wróć do karty firmy.",
-      "Panel staff → firma → akceptacja etapu 4 → dialog eksportu → Nie teraz / wyślij.",
     ],
   },
 ];

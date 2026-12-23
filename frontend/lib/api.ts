@@ -397,10 +397,13 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   const link = document.createElement("a");
   link.href = url;
   link.setAttribute("download", filename);
+  link.style.display = "none";
   document.body.appendChild(link);
   link.click();
-  link.parentNode?.removeChild(link);
-  window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => {
+    link.parentNode?.removeChild(link);
+  }, 1000);
+  window.setTimeout(() => window.URL.revokeObjectURL(url), 60000);
 }
 
 async function throwBlobDownloadError(error: any, fallback: string): Promise<never> {

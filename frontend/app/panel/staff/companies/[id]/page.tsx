@@ -231,6 +231,34 @@ export default function CompanyDetailPage() {
     return `${stand.stand_number} (${formatStandSize(stand.stand_size)})`;
   };
 
+  const formatPreliminaryStandForDay = (day: 1 | 2): string | null => {
+    if (!company) return null;
+    const size = (company.planned_stand_size || "").trim();
+    if (!size) return null;
+    const sizeLabel = formatStandSize(size);
+    const plannedDays = company.planned_days;
+    const plannedDaysCount = company.planned_days_count;
+    let daysLabel = "";
+    if (plannedDays === "day1") {
+      if (day !== 1) return null;
+      daysLabel = t("companies.stand.day1");
+    } else if (plannedDays === "day2") {
+      if (day !== 2) return null;
+      daysLabel = t("companies.stand.day2");
+    } else if (plannedDays === "both" || (!plannedDays && plannedDaysCount === 2)) {
+      daysLabel = t("companies.invite.bothDays");
+    } else if (!plannedDays && plannedDaysCount === 1) {
+      if (day !== 1) return null;
+      daysLabel = t("companies.invite.oneDay");
+    } else {
+      if (day !== 1) return null;
+    }
+    const prefix = t("companies.stand.plannedPrefix");
+    return daysLabel
+      ? `${prefix}: ${sizeLabel} (${daysLabel})`
+      : `${prefix}: ${sizeLabel}`;
+  };
+
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString(
       locale === "pl" ? "pl-PL" : "en-US",
@@ -375,9 +403,19 @@ export default function CompanyDetailPage() {
                     />
                   )}
                 </div>
-                <p className="text-lg">
-                  {formatStandDisplay(company.day1_stand)}
-                </p>
+                {company.day1_stand?.stand_number ? (
+                  <p className="text-lg">
+                    {formatStandDisplay(company.day1_stand)}
+                  </p>
+                ) : formatPreliminaryStandForDay(1) ? (
+                  <p className="text-lg italic text-muted-foreground">
+                    {formatPreliminaryStandForDay(1)}
+                  </p>
+                ) : (
+                  <p className="text-lg text-muted-foreground">
+                    {t("companies.stand.notAssigned")}
+                  </p>
+                )}
               </div>
               <div>
                 <div className="flex items-center justify-between">
@@ -394,9 +432,19 @@ export default function CompanyDetailPage() {
                     />
                   )}
                 </div>
-                <p className="text-lg">
-                  {formatStandDisplay(company.day2_stand)}
-                </p>
+                {company.day2_stand?.stand_number ? (
+                  <p className="text-lg">
+                    {formatStandDisplay(company.day2_stand)}
+                  </p>
+                ) : formatPreliminaryStandForDay(2) ? (
+                  <p className="text-lg italic text-muted-foreground">
+                    {formatPreliminaryStandForDay(2)}
+                  </p>
+                ) : (
+                  <p className="text-lg text-muted-foreground">
+                    {t("companies.stand.notAssigned")}
+                  </p>
+                )}
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>

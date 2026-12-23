@@ -345,9 +345,7 @@ export default function Index() {
           <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-2">
             <span>{t("staff.footer.author1")},</span>
             <span>{t("staff.footer.author2")},</span>
-            <span>{t("staff.footer.author3")},</span>
-            <span>{t("staff.footer.author4")},</span>
-            <span>{t("staff.footer.author5")}</span>
+            <span>{t("staff.footer.author3")}</span>
           </div>
         </div>
       </footer>

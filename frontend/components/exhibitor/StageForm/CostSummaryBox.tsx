@@ -110,11 +110,15 @@ export function CostSummaryBox({
             </div>
             <div className={stageDetailClass(1)}>
               {standDescriptor}
+              {bp.discount_applied &&
+                ` (${t("exhibitor.form.costSummaryDiscountNote", {
+                  percent: bp.discount_percent ?? 10,
+                })})`}
               {bp.pending_stand_assignment &&
-                ` — ${t("exhibitor.form.costSummaryPendingStand")}`}
+                ` - ${t("exhibitor.form.costSummaryPendingStand")}`}
               {!bp.pending_stand_assignment &&
                 bp.individual_pricing &&
-                ` — ${t("exhibitor.form.costSummaryIndividualPricing")}`}
+                ` - ${t("exhibitor.form.costSummaryIndividualPricing")}`}
             </div>
           </div>
           <div className={stagePriceClass(1)}>

@@ -22,11 +22,38 @@ import {
   nativeChoiceAppearanceStyle,
 } from "@/lib/native-choice-styles";
 
+function formatPlannedStandDisplay(
+  plannedSize: string | null | undefined,
+  plannedDays: "day1" | "day2" | "both" | "" | null | undefined,
+  plannedDaysCount: number | null | undefined,
+  t: any
+): string | null {
+  const size = (plannedSize || "").trim();
+  if (!size) return null;
+  const sizeLabel = t(`companies.stand.sizes.${size}`) || size;
+  let daysLabel = "";
+  if (plannedDays === "day1") {
+    daysLabel = "D1";
+  } else if (plannedDays === "day2") {
+    daysLabel = "D2";
+  } else if (plannedDays === "both") {
+    daysLabel = t("companies.invite.bothDays");
+  } else if (plannedDaysCount === 1) {
+    daysLabel = t("companies.invite.oneDay");
+  } else if (plannedDaysCount === 2) {
+    daysLabel = t("companies.invite.twoDays");
+  }
+  const prefix = t("companies.stand.plannedPrefix");
+  return daysLabel
+    ? `${prefix}: ${sizeLabel} (${daysLabel})`
+    : `${prefix}: ${sizeLabel}`;
+}
+
 function formatStandDisplay(
   day1Stand: { stand_number: string; stand_size: string } | null,
   day2Stand: { stand_number: string; stand_size: string } | null,
   t: any
-): string {
+): string | null {
   const formatStandSize = (size: string): string => {
     return t(`companies.stand.sizes.${size}`) || size;
   };
@@ -42,7 +69,7 @@ function formatStandDisplay(
   }
 
   if (stands.length === 0) {
-    return t("companies.stand.notAssigned");
+    return null;
   }
 
   return stands.join(", ");
@@ -228,17 +255,48 @@ export function CompaniesTable({
                           )}
                     </TableCell>
                     <TableCell className="text-xs sm:text-sm px-2 sm:px-4 whitespace-nowrap">
-                      {row.type === "company" ? (
-                        <span className="text-xs sm:text-sm">
-                          {formatStandDisplay(
-                            row.data.day1_stand,
-                            row.data.day2_stand,
-                            t
-                          )}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
+                      {row.type === "company" ? (() => {
+                        const assigned = formatStandDisplay(
+                          row.data.day1_stand,
+                          row.data.day2_stand,
+                          t
+                        );
+                        if (assigned) {
+                          return <span className="text-xs sm:text-sm">{assigned}</span>;
+                        }
+                        const planned = formatPlannedStandDisplay(
+                          row.data.planned_stand_size,
+                          row.data.planned_days,
+                          row.data.planned_days_count,
+                          t
+                        );
+                        if (planned) {
+                          return (
+                            <span className="text-xs sm:text-sm italic text-muted-foreground">
+                              {planned}
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="text-xs sm:text-sm text-muted-foreground">
+                            {t("companies.stand.notAssigned")}
+                          </span>
+                        );
+                      })() : (() => {
+                        const planned = formatPlannedStandDisplay(
+                          row.data.planned_stand_size,
+                          row.data.planned_days,
+                          row.data.planned_days_count,
+                          t
+                        );
+                        return planned ? (
+                          <span className="text-xs sm:text-sm italic text-muted-foreground">
+                            {planned}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        );
+                      })()}
                     </TableCell>
                     <TableCell className="text-xs sm:text-sm px-2 sm:px-4 whitespace-nowrap">
                       {row.type === "company" ? (
