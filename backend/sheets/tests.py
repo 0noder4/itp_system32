@@ -3395,3 +3395,225 @@ class Etap7SheetsFeaturesTests(SheetsApiBase):
                 )
                 self.assertEqual(empty_resp.status_code, status.HTTP_204_NO_CONTENT)
                 self.assertEqual(empty_resp['X-Export-Files-Count'], '0')
+
+    def test_planned_package_columns_in_fr_rozliczenia(self):
+        from datetime import date
+        from companies.models import Settings
+
+        settings_obj = Settings.get_settings()
+        settings_obj.day1_date = date(2027, 3, 9)
+        settings_obj.day2_date = date(2027, 3, 10)
+        settings_obj.save()
+
+        # Legacy company with only planned_days_count set should fall back properly on read
+        legacy = Company.objects.create(
+            name='Legacy Planned',
+            email='legacy@example.com',
+            status='basic',
+            planned_stand_size='podstawowy',
+            planned_days_count=1,
+        )
+
+        fr_payload = self.as_user(self.fr).get('/api/sheets/fr/rozliczenia/').data
+        fr_cols = {col['key']: col for col in fr_payload['columns']}
+        self.assertIn('money.planned_size', fr_cols)
+        self.assertIn('money.planned_days', fr_cols)
+        self.assertTrue(fr_cols['money.planned_size']['editable'])
+        self.assertTrue(fr_cols['money.planned_days']['editable'])
+        self.assertEqual(
+            fr_cols['money.planned_days']['options'],
+            [
+                {'value': 'day1', 'label': 'Pierwszy (09.03.2027)'},
+                {'value': 'day2', 'label': 'Drugi (10.03.2027)'},
+                {'value': 'both', 'label': 'Oba'},
+            ],
+        )
+
+        admin_cols = {
+            col['key']: col
+            for col in self.as_user(self.admin).get('/api/sheets/fr/rozliczenia/').data['columns']
+        }
+        self.assertTrue(admin_cols['money.planned_size']['editable'])
+        self.assertTrue(admin_cols['money.planned_days']['editable'])
+
+        lg_cols = {
+            col['key']: col
+            for col in self.as_user(self.lg).get('/api/sheets/fr/rozliczenia/').data['columns']
+        }
+        self.assertFalse(lg_cols['money.planned_size']['editable'])
+        self.assertFalse(lg_cols['money.planned_days']['editable'])
+
+        # LG cannot edit planned columns
+        lg_denied = self.patch(
+            self.lg,
+            [{'company_id': self.basic.id, 'column_key': 'money.planned_size', 'value': 'standardowy', 'base': ''}],
+            url='/api/sheets/fr/rozliczenia/cells/',
+        )
+        self.assertEqual(lg_denied.status_code, status.HTTP_403_FORBIDDEN)
+
+        rows_initial = {row['company_id']: row['cells'] for row in fr_payload['rows']}
+        self.assertEqual(rows_initial[legacy.id]['money.planned_size'], 'podstawowy')
+        self.assertEqual(rows_initial[legacy.id]['money.planned_days'], 'day1')
+        self.assertEqual(
+            float(rows_initial[legacy.id]['money.package']),
+            float(settings_obj.stand_price_4m2_1d),
+        )
+
+        # FR sets planned_size -> defaults planned_days to 'both' and calculates 2-day price
+        r1 = self.patch(
+            self.fr,
+            [{'company_id': self.basic.id, 'column_key': 'money.planned_size', 'value': 'standardowy', 'base': ''}],
+            url='/api/sheets/fr/rozliczenia/cells/',
+        )
+        self.assertEqual(r1.status_code, 200, r1.data)
+        self.basic.refresh_from_db()
+        self.assertEqual(self.basic.planned_stand_size, 'standardowy')
+        self.assertEqual(self.basic.planned_days, 'both')
+        self.assertEqual(self.basic.planned_days_count, 2)
+
+        rows_after_1 = {
+            row['company_id']: row['cells']
+            for row in self.as_user(self.fr).get('/api/sheets/fr/rozliczenia/').data['rows']
+        }
+        self.assertEqual(rows_after_1[self.basic.id]['money.planned_days'], 'both')
+        self.assertEqual(
+            float(rows_after_1[self.basic.id]['money.package']),
+            float(settings_obj.stand_price_6m2_2d),
+        )
+
+        # FR switches planned_days to 'day2' -> updates planned_days_count=1 and recalculates 1-day price
+        r2 = self.patch(
+            self.fr,
+            [{'company_id': self.basic.id, 'column_key': 'money.planned_days', 'value': 'day2', 'base': 'both'}],
+            url='/api/sheets/fr/rozliczenia/cells/',
+        )
+        self.assertEqual(r2.status_code, 200, r2.data)
+        self.basic.refresh_from_db()
+        self.assertEqual(self.basic.planned_days, 'day2')
+        self.assertEqual(self.basic.planned_days_count, 1)
+
+        rows_after_2 = {
+            row['company_id']: row['cells']
+            for row in self.as_user(self.fr).get('/api/sheets/fr/rozliczenia/').data['rows']
+        }
+        self.assertEqual(
+            float(rows_after_2[self.basic.id]['money.package']),
+            float(settings_obj.stand_price_6m2_1d),
+        )
+
+        # Clearing planned_size clears planned_days and resets preliminary package cost to 0
+        r3 = self.patch(
+            self.fr,
+            [{'company_id': self.basic.id, 'column_key': 'money.planned_size', 'value': '', 'base': 'standardowy'}],
+            url='/api/sheets/fr/rozliczenia/cells/',
+        )
+        self.assertEqual(r3.status_code, 200, r3.data)
+        self.basic.refresh_from_db()
+        self.assertEqual(self.basic.planned_stand_size, '')
+        self.assertEqual(self.basic.planned_days, '')
+        self.assertIsNone(self.basic.planned_days_count)
+
+        rows_after_3 = {
+            row['company_id']: row['cells']
+            for row in self.as_user(self.fr).get('/api/sheets/fr/rozliczenia/').data['rows']
+        }
+        self.assertEqual(float(rows_after_3[self.basic.id]['money.package']), 0.0)
+
+    def test_early_bird_discount_column_in_fr_rozliczenia(self):
+        from datetime import datetime
+        from decimal import Decimal
+        from django.utils import timezone
+        from companies.models import Jobwall, Settings
+
+        settings_obj = Settings.get_settings()
+        settings_obj.early_bird_discount_percent = 10
+        settings_obj.save()
+
+        self.basic.planned_stand_size = 'standardowy'
+        self.basic.planned_days = 'both'
+        self.basic.planned_days_count = 2
+        self.basic.extra_cost = Decimal('200.00')
+        self.basic.early_bird_discount = False
+        self.basic.save()
+        Company.objects.filter(pk=self.basic.pk).update(
+            created_at=timezone.make_aware(datetime(2027, 1, 10, 12, 0))
+        )
+        self.basic.refresh_from_db()
+        Jobwall.objects.create(
+            company=self.basic,
+            name='Oferta 1',
+            form='s',
+            workload='pelen',
+            contract='uop',
+            description='Opis',
+            benefits='Benefity',
+            requirements='Wymagania',
+        )
+
+        fr_payload = self.as_user(self.fr).get('/api/sheets/fr/rozliczenia/').data
+        fr_cols = {col['key']: col for col in fr_payload['columns']}
+        self.assertIn('money.early_discount', fr_cols)
+        self.assertTrue(fr_cols['money.early_discount']['editable'])
+
+        # Without discount after deadline: 1 JobWall offer costs 480.00
+        rows_before = {
+            row['company_id']: row['cells']
+            for row in fr_payload['rows']
+        }
+        self.assertEqual(float(rows_before[self.basic.id]['money.jobwall']), 480.0)
+
+        # LG cannot edit FR-only discount column
+        lg_resp = self.patch(
+            self.lg,
+            [{'company_id': self.basic.id, 'column_key': 'money.early_discount', 'value': True, 'base': False}],
+            url='/api/sheets/fr/rozliczenia/cells/',
+        )
+        self.assertEqual(lg_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        # FR enables discount -> package price drops by 10%, 1 JobWall offer becomes free, extra_cost untouched
+        r_on = self.patch(
+            self.fr,
+            [{'company_id': self.basic.id, 'column_key': 'money.early_discount', 'value': True, 'base': False}],
+            url='/api/sheets/fr/rozliczenia/cells/',
+        )
+        self.assertEqual(r_on.status_code, 200, r_on.data)
+        self.basic.refresh_from_db()
+        self.assertTrue(self.basic.early_bird_discount)
+
+        rows_after = {
+            row['company_id']: row['cells']
+            for row in self.as_user(self.fr).get('/api/sheets/fr/rozliczenia/').data['rows']
+        }
+        expected_pkg = float((Decimal(str(settings_obj.stand_price_6m2_2d)) * Decimal('0.90')).quantize(Decimal('0.01')))
+        self.assertEqual(float(rows_after[self.basic.id]['money.package']), expected_pkg)
+        self.assertEqual(float(rows_after[self.basic.id]['money.jobwall']), 0.0)
+        self.assertEqual(float(rows_after[self.basic.id]['money.total']), expected_pkg + 200.0)
+
+        # FR disables discount -> price returns to full amount and JobWall is billed again
+        r_off = self.patch(
+            self.fr,
+            [{'company_id': self.basic.id, 'column_key': 'money.early_discount', 'value': False, 'base': True}],
+            url='/api/sheets/fr/rozliczenia/cells/',
+        )
+        self.assertEqual(r_off.status_code, 200, r_off.data)
+        rows_back = {
+            row['company_id']: row['cells']
+            for row in self.as_user(self.fr).get('/api/sheets/fr/rozliczenia/').data['rows']
+        }
+        self.assertEqual(float(rows_back[self.basic.id]['money.package']), float(settings_obj.stand_price_6m2_2d))
+        self.assertEqual(float(rows_back[self.basic.id]['money.jobwall']), 480.0)
+
+    def test_fr_rozliczenia_status_position_and_order_summary_label(self):
+        fr_payload = self.as_user(self.fr).get('/api/sheets/fr/rozliczenia/').data
+        col_keys = [col['key'] for col in fr_payload['columns']]
+        self.assertIn('company.status', col_keys)
+        self.assertIn('money.planned_size', col_keys)
+        self.assertEqual(
+            col_keys.index('company.status') + 1,
+            col_keys.index('money.planned_size'),
+        )
+
+        cols_by_key = {col['key']: col for col in fr_payload['columns']}
+        self.assertEqual(cols_by_key['money.pdf']['label'], 'Podsumowanie zamówienia')
+        rows_by_id = {row['company_id']: row['cells'] for row in fr_payload['rows']}
+        self.assertEqual(rows_by_id[self.basic.id]['money.pdf']['name'], self.basic.name)

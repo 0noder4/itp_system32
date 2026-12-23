@@ -8,7 +8,9 @@ from django.core.exceptions import ObjectDoesNotExist
 from companies.models import (
     ATTENDANCE_OPT,
     CARPET_CHOICE_CHOICES,
+    DAY_OPT,
     PDIAttendee,
+    Settings,
     TV_MOUNT_CHOICES,
     carpet_color_label,
 )
@@ -49,8 +51,8 @@ from ..registry import (
     ColumnDef,
     RowContext,
 )
-from ..values import serialize
-from .common import stand_size_code
+from ..values import CellValueError, serialize
+from .common import STAND_SIZE_OPTIONS, stand_size_code
 
 GROUP_COMPANY = 'DANE FIRMY (z formularza)'
 GROUP_STAND = 'STOISKO (z formularza)'
@@ -257,6 +259,90 @@ def _package_cost(ctx: RowContext):
 
 
 _MONEY_EDIT_ROLES = frozenset({STAFF_ROLE_FR, STAFF_ROLE_LG})
+_FR_ONLY_EDIT_ROLES = frozenset({STAFF_ROLE_FR})
+_STAND_SIZE_CODES = frozenset(code for code, _ in STAND_SIZE_OPTIONS)
+_PLANNED_DAYS_CODES = frozenset({'day1', 'day2', 'both'})
+
+
+def planned_days_options() -> tuple[tuple[str, str], ...]:
+    settings_obj = Settings.get_settings()
+    d1 = settings_obj.day1_date.strftime('%d.%m.%Y') if settings_obj.day1_date else DAY_OPT[0][1]
+    d2 = settings_obj.day2_date.strftime('%d.%m.%Y') if settings_obj.day2_date else DAY_OPT[1][1]
+    return (
+        ('day1', f'Pierwszy ({d1})'),
+        ('day2', f'Drugi ({d2})'),
+        ('both', 'Oba'),
+    )
+
+
+def _planned_stand_size(ctx: RowContext) -> str:
+    return (ctx.company.planned_stand_size or '').strip()
+
+
+def _set_planned_stand_size(company, value) -> None:
+    if value in (None, ''):
+        company.planned_stand_size = ''
+        company.planned_days = ''
+        company.planned_days_count = None
+        company.save(update_fields=['planned_stand_size', 'planned_days', 'planned_days_count', 'updated_at'])
+        return
+    code = str(value).strip()
+    if code not in _STAND_SIZE_CODES:
+        raise CellValueError('Nieprawidłowy rozmiar stoiska.')
+    company.planned_stand_size = code
+    update_fields = ['planned_stand_size', 'updated_at']
+    if not (company.planned_days or '').strip() and company.planned_days_count is None:
+        company.planned_days = 'both'
+        company.planned_days_count = 2
+        update_fields.extend(['planned_days', 'planned_days_count'])
+    company.save(update_fields=update_fields)
+
+
+def _planned_days(ctx: RowContext) -> str:
+    mode = (getattr(ctx.company, 'planned_days', '') or '').strip()
+    if mode in _PLANNED_DAYS_CODES:
+        return mode
+    count = getattr(ctx.company, 'planned_days_count', None)
+    if count == 2:
+        return 'both'
+    if count == 1:
+        return 'day1'
+    return ''
+
+
+def _set_planned_days(company, value) -> None:
+    if value in (None, ''):
+        company.planned_days = ''
+        company.planned_days_count = None
+        company.save(update_fields=['planned_days', 'planned_days_count', 'updated_at'])
+        return
+    code = str(value).strip()
+    if code not in _PLANNED_DAYS_CODES:
+        raise CellValueError('Wybierz pierwszy dzień, drugi dzień albo oba.')
+    company.planned_days = code
+    company.planned_days_count = 1 if code in ('day1', 'day2') else 2
+    company.save(update_fields=['planned_days', 'planned_days_count', 'updated_at'])
+
+
+def _early_bird_discount(ctx: RowContext) -> bool:
+    return bool(getattr(ctx.company, 'early_bird_discount', False))
+
+
+def _set_early_bird_discount(company, value) -> None:
+    if isinstance(value, bool):
+        flag = value
+    elif value in (None, ''):
+        flag = False
+    else:
+        raw = str(value).strip().lower()
+        if raw in ('true', '1', 'yes', 'tak', 't', 'y'):
+            flag = True
+        elif raw in ('false', '0', 'no', 'nie', 'f', 'n'):
+            flag = False
+        else:
+            raise CellValueError('Wybierz Tak albo Nie.')
+    company.early_bird_discount = flag
+    company.save(update_fields=['early_bird_discount', 'updated_at'])
 
 
 def _extra_cost(ctx: RowContext):
@@ -434,7 +520,7 @@ def _publication(ctx: RowContext) -> str:
 
 
 def _order_pdf(ctx: RowContext):
-    return {'url': f'/api/company/{ctx.company.id}/order-summary-pdf/', 'name': 'PDF zamówienia'}
+    return {'url': f'/api/company/{ctx.company.id}/order-summary-pdf/', 'name': ctx.company.name}
 
 
 def _representative(ctx: RowContext) -> str:
@@ -589,7 +675,7 @@ EQUIPMENT_TV_MOUNT = ColumnDef(
 EQUIPMENT_PAID = ColumnDef(
     key='equipment.paid', label='Dopłata za wyposażenie', kind=KIND_NUMBER, source=SOURCE_COMPUTED,
     group=GROUP_MONEY, width=150, getter=_paid_equipment, aggregate='sum', highlight='positive',
-    help='Suma (ilość ponad darmowy próg pozycji) × cena. Ten sam próg co w PDF zamówienia.',
+    help='Suma (ilość ponad darmowy próg pozycji) × cena. Ten sam próg co w podsumowaniu zamówienia.',
 )
 
 # Inserted on LG Główny at read time (catalog items change; Catalog is static at import).
@@ -846,6 +932,24 @@ PUBLICATION = ColumnDef(
     key='catalogue.publication', label='Publikacja na stronie', kind=KIND_SELECT, source=SOURCE_COMPUTED,
     group=GROUP_CATALOGUE, width=160, options=_PUBLICATION, getter=_publication,
 )
+PLANNED_STAND_SIZE = ColumnDef(
+    key='money.planned_size', label='Planowany\nrozmiar', kind=KIND_SELECT, source=SOURCE_CUSTOM,
+    group=GROUP_MONEY, width=115, options=STAND_SIZE_OPTIONS,
+    getter=_planned_stand_size, setter=_set_planned_stand_size, edit_roles=_FR_ONLY_EDIT_ROLES,
+    help='Wstępny rozmiar stoiska z zaproszenia dla Wystawcy (wpływa na cenę pakietu przed przypisaniem stoiska na mapie). Edycja: FR.',
+)
+PLANNED_DAYS = ColumnDef(
+    key='money.planned_days', label='Planowane\ndni', kind=KIND_SELECT, source=SOURCE_CUSTOM,
+    group=GROUP_MONEY, width=175, options=planned_days_options,
+    getter=_planned_days, setter=_set_planned_days, edit_roles=_FR_ONLY_EDIT_ROLES,
+    help='Planowane dni udziału z zaproszenia: Pierwszy, Drugi albo Oba (wpływa na wstępną cenę Wystawcy przed przypisaniem stoiska na mapie). Edycja: FR.',
+)
+EARLY_BIRD_DISCOUNT = ColumnDef(
+    key='money.early_discount', label='Rabat', kind=KIND_BOOL, source=SOURCE_CUSTOM,
+    group=GROUP_MONEY, width=95, highlight='truthy',
+    getter=_early_bird_discount, setter=_set_early_bird_discount, edit_roles=_FR_ONLY_EDIT_ROLES,
+    help='Rabat za wczesne zgłoszenie: obniża cenę pakietu / stoiska (bez wyposażenia i dodatków) oraz przyznaje Wystawcy darmową ofertę JobWall z wczesnej rejestracji. Edycja: FR.',
+)
 PACKAGE_COST = ColumnDef(
     key='money.package', label='Pakiet / stoisko\n(netto)', kind=KIND_NUMBER, source=SOURCE_COMPUTED,
     group=GROUP_MONEY, width=140, getter=_package_cost, aggregate='sum', highlight='positive',
@@ -862,14 +966,14 @@ EXTRA_COST = ColumnDef(
     edit_roles=_MONEY_EDIT_ROLES, aggregate='sum', highlight='positive',
     help=(
         'Ręczna dopłata lub korekta netto (np. kara regulaminowa, wycena indywidualna 12 m², dodatkowa usługa). '
-        'Wlicza się do Sumy netto, formularza firmy i PDF zamówienia.'
+        'Wlicza się do Sumy netto, formularza firmy i podsumowania zamówienia.'
     ),
 )
 EXTRA_COST_DESCRIPTION = ColumnDef(
     key='money.extra_description', label='Opis dodatkowych\nkosztów', kind=KIND_LONGTEXT, source=SOURCE_CUSTOM,
     group=GROUP_MONEY, width=220, max_length=500, getter=_extra_cost_description, setter=_set_extra_cost_description,
     edit_roles=_MONEY_EDIT_ROLES,
-    help='Opis dodatkowego kosztu widoczny w formularzu firmy i PDF zamówienia (np. „Kara regulaminowa”).',
+    help='Opis dodatkowego kosztu widoczny w formularzu firmy i podsumowaniu zamówienia (np. „Kara regulaminowa”).',
 )
 MONEY_TOTAL = ColumnDef(
     key='money.total', label='Suma netto', kind=KIND_NUMBER, source=SOURCE_COMPUTED, group=GROUP_MONEY,
@@ -877,7 +981,7 @@ MONEY_TOTAL = ColumnDef(
     help='Pakiet / stoisko + wyposażenie + obiady ponad limit + pakiety JobWall + dodatkowe koszty (netto).',
 )
 ORDER_PDF = ColumnDef(
-    key='money.pdf', label='PDF zamówienia', kind=KIND_FILE, source=SOURCE_COMPUTED, group=GROUP_MONEY,
+    key='money.pdf', label='Podsumowanie zamówienia', kind=KIND_FILE, source=SOURCE_COMPUTED, group=GROUP_MONEY,
     width=140, getter=_order_pdf,
     help='Działa, gdy wszystkie etapy są zaakceptowane. Pobiera osoba z rolą FR.',
 )

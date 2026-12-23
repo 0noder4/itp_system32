@@ -1452,6 +1452,13 @@ class OrderSummaryPDFGenerator:
                 self._t('1 day', '1 dzień') if bp['days_count'] == 1 else self._t('2 days', '2 dni')
             )
         pkg_desc = f"{package_name} ({', '.join(stand_parts)})" if stand_parts else package_name
+        if bp.get('discount_applied'):
+            pct = bp.get('discount_percent', 0)
+            discount_note = self._t(
+                f"-{pct}% early bird discount",
+                f"rabat -{pct}%",
+            )
+            pkg_desc = f"{pkg_desc} ({discount_note})"
         if bp['pending_stand_assignment']:
             pkg_amount_text = self._t('Pending assignment', 'Do przypisania')
         elif bp['individual_pricing']:

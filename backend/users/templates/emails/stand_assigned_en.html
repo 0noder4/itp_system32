@@ -75,7 +75,7 @@
                     <tr>
                         <td style="padding: 24px 40px; background-color: #f9f9f9; border-top: 1px solid #eaeaea;">
                             <p style="margin: 0; font-size: 12px; line-height: 1.5; color: #888; text-align: center;">
-                                If you have any questions, please contact{% if staff_email %} your staff contact at <a href="mailto:{{ staff_email }}">{{ staff_email }}</a>{% if default_email %} or{% endif %}{% endif %}{% if default_email %} us at <a href="mailto:{{ default_email }}">{{ default_email }}</a>{% endif %}.
+                                If you have any questions, please contact{% if staff_email %} your account manager at <a href="mailto:{{ staff_email }}">{{ staff_email }}</a>{% elif default_email %} us at <a href="mailto:{{ default_email }}">{{ default_email }}</a>{% endif %}.
                             </p>
                         </td>
                     </tr>

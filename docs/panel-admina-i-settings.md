@@ -25,7 +25,9 @@ Panel admina (`/admin`) służy do operacyjnego zarządzania danymi systemu bez 
 - `EquipmentSelection` - podgląd wybranych pozycji wyposażenia przez firmy (w tym `mount_type` dla TV).
 - `WebsitePublication` - podgląd statusu synchronizacji firmy i ofert ze Strapi (`content_published`, `strapi_document_id`, ostatni błąd).
 - `FAQItem` - pytania i odpowiedzi FAQ (PL/EN, kategorie, kolejność, aktywność) wyświetlane wystawcom.
-- `Settings` - centralna konfiguracja cen, limitów, terminów etapów, terminów maili i dat targowych.
+- `CompanyNotification` - powiadomienia wyświetlane firmom po zalogowaniu oraz w ich skrzynce powiadomień (treść PL/EN, linki CTA, tryb odbiorców, aktywność).
+- `CompanyNotificationState` - stan odblokowania i trwałego ukrycia („Nie przypominaj”) powiadomień per firma.
+- `Settings` - centralna konfiguracja cen, limitów, terminów etapów, terminów maili, dat targowych oraz ustawień powiadomień dla firm.
 
 ### Checklista katalogu wyposażenia (etap 2, reguły UI)
 
@@ -59,6 +61,7 @@ Model `Settings` jest globalny (singleton) i służy do konfiguracji zachowania 
 
 - `stand_price_4m2_1d`, `stand_price_4m2_2d`, `stand_price_6m2_1d`, `stand_price_6m2_2d`, `stand_price_8m2_1d`, `stand_price_8m2_2d`, `stand_price_12m2_1d`, `stand_price_12m2_2d` - ceny stoisk dla pakietu Wystawca (`0` oznacza wycenę indywidualną).
 - `partner_package_price`, `main_partner_package_price` - ceny dwudniowych pakietów ze stoiskiem 8 m² dla Partnera i Partnera Głównego.
+- `early_bird_discount_percent`, `early_bird_discount_deadline` - rabat za wczesne zgłoszenie (domyślnie `10%` do `2026-12-31`, obejmuje wyłącznie pakiet/stoisko bez dodatkowego wyposażenia i opcji; zaznaczenie rabatu dla Wystawcy przyznaje również limit darmowych ofert JobWall z wczesnej rejestracji `jobwall_free_basic_early`, nawet jeśli konto firmy powstanie po terminie; do tej daty domyślnie zaznaczony przy zapraszaniu firmy, FR może go zawsze zmienić w zaproszeniu i w arkuszu).
 
 ### 2. JobWall - limity i pakiety (netto)
 
@@ -110,6 +113,13 @@ W sekcji **Dokumenty i pliki**:
 - `carpet_catalog_image` - wzornik kolorów wykładzin RIPS/WELUR pokazywany partnerom w etapie 2 (`GET /api/carpet-catalog/`).
 
 Oba pliki wgrywa się w adminie bez redeployu frontendu; stare pliki po podmianie mogą wymagać ręcznego usunięcia z dysku.
+
+### 10. Powiadomienia dla firm
+
+W sekcji **Powiadomienia dla firm**:
+
+- `company_notification_popup_enabled` - włącza lub wyłącza automatyczne otwieranie okna z nowymi powiadomieniami po zalogowaniu firmy (dzwonek w górnym pasku nadal działa niezależnie od tego przełącznika).
+- `company_notification_lock_seconds` - liczba sekund (domyślnie `10`, `0` wyłącza blokadę), przez które nowe powiadomienie pozostaje zablokowane przed zamknięciem przy pierwszym wyświetleniu danej firmie.
 
 ## Ograniczenia i zasady działania `Settings`
 

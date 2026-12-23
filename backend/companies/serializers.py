@@ -8,6 +8,8 @@ from .models import (
     FAQItem,
     Company,
     CompanyInvitation,
+    CompanyNotification,
+    CompanyNotificationState,
     Form,
     Feedback,
     BasicData,
@@ -30,6 +32,8 @@ from .models import (
     CARPET_CHOICE_WELUR,
     CARPET_COLOR_CODES_BY_CHOICE,
     STATUS_BASIC,
+    STATUS_MAIN,
+    STATUS_PARTENER,
     apply_default_carpet,
     company_chooses_carpet,
     company_can_access_stage3,
@@ -94,7 +98,7 @@ class CompanySerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Company
-        fields = ("id", "name", "status", "email", "language", "planned_stand_size", "planned_days_count", "extra_cost", "extra_cost_description", "representative", "representative_name", "representative_surname", "representative_phone_number", "representative_username", "representative_last_login", "fr_resp", "fr_resp_name", "fr_resp_surname", "fr_resp_email", "fr_resp_phone_number", "fr_resp_username", "opiekun", "opiekun_name", "opiekun_surname", "opiekun_username", "day1_stand", "day2_stand", "completed_stages_count", "stage_1_completed", "stage_2_completed", "stage_3_completed", "stage_4_completed", "stage_5_completed", "stage_statuses", "created_at", "updated_at")
+        fields = ("id", "name", "status", "email", "language", "planned_stand_size", "planned_days_count", "planned_days", "early_bird_discount", "extra_cost", "extra_cost_description", "representative", "representative_name", "representative_surname", "representative_phone_number", "representative_username", "representative_last_login", "fr_resp", "fr_resp_name", "fr_resp_surname", "fr_resp_email", "fr_resp_phone_number", "fr_resp_username", "opiekun", "opiekun_name", "opiekun_surname", "opiekun_username", "day1_stand", "day2_stand", "completed_stages_count", "stage_1_completed", "stage_2_completed", "stage_3_completed", "stage_4_completed", "stage_5_completed", "stage_statuses", "created_at", "updated_at")
     
     def get_representative_name(self, obj):
         if obj.representative:
@@ -288,7 +292,7 @@ class CompanyInvitationSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = CompanyInvitation
-        fields = ("id", "email", "company_name", "created_at", "updated_at", "expires_at", "is_accepted", "company_status", "planned_stand_size", "planned_days_count", "language", "invitation_status", "invitation_link", "fr_resp", "fr_resp_name", "fr_resp_surname", "fr_resp_email")
+        fields = ("id", "email", "company_name", "created_at", "updated_at", "expires_at", "is_accepted", "company_status", "planned_stand_size", "planned_days_count", "planned_days", "early_bird_discount", "language", "invitation_status", "invitation_link", "fr_resp", "fr_resp_name", "fr_resp_surname", "fr_resp_email")
     
     def get_invitation_status(self, obj):
         return obj.get_invitation_status()
@@ -353,15 +357,29 @@ class CompanyInvitationSerializer(serializers.ModelSerializer):
         if company_status != STATUS_BASIC:
             attrs['planned_stand_size'] = ''
             attrs['planned_days_count'] = None
+            attrs['planned_days'] = ''
         else:
             size = (attrs.get('planned_stand_size') or '').strip()
             if not size:
                 attrs['planned_stand_size'] = ''
                 attrs['planned_days_count'] = None
+                attrs['planned_days'] = ''
             else:
                 attrs['planned_stand_size'] = size
-                if attrs.get('planned_days_count') is None:
+                mode = (attrs.get('planned_days') or '').strip()
+                if mode in ('day1', 'day2'):
+                    attrs['planned_days'] = mode
+                    attrs['planned_days_count'] = 1
+                elif mode == 'both':
+                    attrs['planned_days'] = 'both'
                     attrs['planned_days_count'] = 2
+                else:
+                    if attrs.get('planned_days_count') == 1:
+                        attrs['planned_days'] = 'day1'
+                        attrs['planned_days_count'] = 1
+                    else:
+                        attrs['planned_days'] = 'both'
+                        attrs['planned_days_count'] = 2
         return attrs
 
 
@@ -401,6 +419,10 @@ class CompanyRegistrationSerializer(serializers.Serializer):
             phone_number = phone_number
         )
 
+        planned_days = (invitation.planned_days or '').strip()
+        if not planned_days and invitation.planned_days_count is not None:
+            planned_days = 'day1' if invitation.planned_days_count == 1 else 'both'
+
         # Set fr_resp to the staff member who created the invitation
         company = Company.objects.create(
             name = invitation.company_name,
@@ -409,6 +431,8 @@ class CompanyRegistrationSerializer(serializers.Serializer):
             status = invitation.company_status,
             planned_stand_size = invitation.planned_stand_size,
             planned_days_count = invitation.planned_days_count,
+            planned_days = planned_days,
+            early_bird_discount = invitation.early_bird_discount,
             fr_resp = invitation.created_by  # Set fr_resp to the staff member who created the invitation
         )
 
@@ -1827,3 +1851,375 @@ class FAQItemSerializer(serializers.ModelSerializer):
             'updated_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+ALLOWED_COMPANY_NOTIFICATION_STATUSES = (STATUS_MAIN, STATUS_PARTENER, STATUS_BASIC)
+
+
+def _is_safe_notification_action_url(url: str, allow_placeholder: bool = True) -> bool:
+    if not url:
+        return False
+    if url == "#":
+        return allow_placeholder
+    if url.startswith("/") and not url.startswith("//"):
+        return True
+    lowered = url.lower()
+    return lowered.startswith("https://") or lowered.startswith("http://")
+
+
+def _validate_notification_actions(raw_actions, allow_placeholder: bool = True):
+    if raw_actions is None:
+        return []
+    if not isinstance(raw_actions, list):
+        raise serializers.ValidationError("Actions must be a list of objects.")
+    if len(raw_actions) > 5:
+        raise serializers.ValidationError("Maximum 5 buttons are allowed.")
+
+    cleaned = []
+    for index, entry in enumerate(raw_actions):
+        if not isinstance(entry, dict):
+            raise serializers.ValidationError(f"Action #{index + 1} must be an object.")
+        label = str(entry.get("label") or "").strip()
+        url = str(entry.get("url") or "").strip()
+        if not label:
+            raise serializers.ValidationError(f"Action #{index + 1} label is required.")
+        if len(label) > 80:
+            raise serializers.ValidationError(f"Action #{index + 1} label exceeds 80 characters.")
+        if not url:
+            raise serializers.ValidationError(f"Action #{index + 1} URL is required.")
+        if len(url) > 1000:
+            raise serializers.ValidationError(f"Action #{index + 1} URL exceeds 1000 characters.")
+        if not _is_safe_notification_action_url(url, allow_placeholder=allow_placeholder):
+            raise serializers.ValidationError(
+                f"Action #{index + 1} URL must start with https://, http://, / or be #."
+            )
+        cleaned.append({"label": label, "url": url})
+    return cleaned
+
+
+class CompanyNotificationCreateSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=200)
+    heading = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+    body = serializers.CharField()
+    actions = serializers.JSONField(required=False, default=list)
+
+    title_en = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    heading_en = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+    body_en = serializers.CharField(required=False, allow_blank=True, default="")
+    actions_en = serializers.JSONField(required=False, default=list)
+
+    target_mode = serializers.ChoiceField(
+        choices=[c[0] for c in CompanyNotification.TARGET_CHOICES],
+        default=CompanyNotification.TARGET_ALL,
+    )
+    target_statuses = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        default=list,
+    )
+    target_company_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        default=list,
+    )
+    include_future_companies = serializers.BooleanField(required=False, default=True)
+    lock_seconds = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=0,
+        max_value=60,
+        default=None,
+    )
+    send_email = serializers.BooleanField(required=False, default=False)
+    is_active = serializers.BooleanField(required=False, default=True)
+
+    def validate_actions(self, value):
+        return _validate_notification_actions(value, allow_placeholder=True)
+
+    def validate_actions_en(self, value):
+        return _validate_notification_actions(value, allow_placeholder=True)
+
+    def validate(self, attrs):
+        title = (attrs.get("title") or "").strip()
+        body = (attrs.get("body") or "").strip()
+        if not title:
+            raise serializers.ValidationError({"title": "Title cannot be blank."})
+        if not body:
+            raise serializers.ValidationError({"body": "Body cannot be blank."})
+        attrs["title"] = title
+        attrs["heading"] = (attrs.get("heading") or "").strip()
+        attrs["body"] = body
+        attrs["title_en"] = (attrs.get("title_en") or "").strip()
+        attrs["heading_en"] = (attrs.get("heading_en") or "").strip()
+        attrs["body_en"] = (attrs.get("body_en") or "").strip()
+
+        target_mode = attrs.get("target_mode", CompanyNotification.TARGET_ALL)
+        if target_mode == CompanyNotification.TARGET_STATUSES:
+            raw_statuses = attrs.get("target_statuses") or []
+            deduped = []
+            for code in raw_statuses:
+                if code not in ALLOWED_COMPANY_NOTIFICATION_STATUSES:
+                    raise serializers.ValidationError(
+                        {"target_statuses": f"Invalid company status: {code}"}
+                    )
+                if code not in deduped:
+                    deduped.append(code)
+            if not deduped:
+                raise serializers.ValidationError(
+                    {"target_statuses": "Select at least one company package."}
+                )
+            attrs["target_statuses"] = deduped
+            attrs["target_companies"] = []
+        elif target_mode == CompanyNotification.TARGET_COMPANIES:
+            raw_ids = attrs.get("target_company_ids") or []
+            deduped_ids = list(dict.fromkeys(raw_ids))
+            if not deduped_ids:
+                raise serializers.ValidationError(
+                    {"target_company_ids": "Select at least one company."}
+                )
+            companies = list(Company.objects.filter(id__in=deduped_ids).order_by("name"))
+            if len(companies) != len(deduped_ids):
+                found_ids = {c.id for c in companies}
+                missing = [cid for cid in deduped_ids if cid not in found_ids]
+                raise serializers.ValidationError(
+                    {"target_company_ids": f"Unknown company IDs: {missing}"}
+                )
+            attrs["target_statuses"] = []
+            attrs["target_companies"] = companies
+            attrs["include_future_companies"] = False
+        else:
+            attrs["target_statuses"] = []
+            attrs["target_companies"] = []
+
+        return attrs
+
+    def create(self, validated_data):
+        from django.db.models import Max
+
+        target_companies = validated_data.pop("target_companies", [])
+        validated_data.pop("target_company_ids", None)
+        created_by = self.context.get("created_by")
+
+        target_mode = validated_data.get("target_mode", CompanyNotification.TARGET_ALL)
+        include_future = validated_data.get("include_future_companies", True)
+        auto_send_order = 0
+        if include_future and target_mode in (
+            CompanyNotification.TARGET_ALL,
+            CompanyNotification.TARGET_STATUSES,
+        ):
+            max_order = (
+                CompanyNotification.objects.aggregate(max_val=Max("auto_send_order"))[
+                    "max_val"
+                ]
+                or 0
+            )
+            auto_send_order = max_order + 1
+
+        notif = CompanyNotification.objects.create(
+            created_by=created_by,
+            auto_send_order=auto_send_order,
+            **validated_data,
+        )
+        if notif.target_mode == CompanyNotification.TARGET_COMPANIES and target_companies:
+            notif.target_companies.set(target_companies)
+        elif not include_future and target_mode in (
+            CompanyNotification.TARGET_ALL,
+            CompanyNotification.TARGET_STATUSES,
+        ):
+            if target_mode == CompanyNotification.TARGET_ALL:
+                snapshot = list(Company.objects.all())
+            else:
+                snapshot = list(Company.objects.filter(status__in=(notif.target_statuses or [])))
+            if snapshot:
+                notif.target_companies.set(snapshot)
+        return notif
+
+
+class CompanyNotificationUpdateSerializer(serializers.Serializer):
+    is_active = serializers.BooleanField(required=False)
+    include_future_companies = serializers.BooleanField(required=False)
+    send_email = serializers.BooleanField(required=False)
+    lock_seconds = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=0,
+        max_value=60,
+    )
+    target_mode = serializers.ChoiceField(
+        choices=CompanyNotification.TARGET_CHOICES,
+        required=False,
+    )
+    target_statuses = serializers.ListField(
+        child=serializers.ChoiceField(choices=ALLOWED_COMPANY_NOTIFICATION_STATUSES),
+        required=False,
+        allow_empty=True,
+    )
+    target_company_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        allow_empty=True,
+    )
+    send_pending_emails = serializers.BooleanField(required=False, default=False)
+
+
+def serialize_company_notification_for_company(
+    notification: CompanyNotification,
+    state: CompanyNotificationState | None,
+    settings_obj=None,
+) -> dict:
+    return {
+        "id": notification.id,
+        "title": notification.title,
+        "heading": notification.heading,
+        "body": notification.body,
+        "actions": notification.actions or [],
+        "title_en": notification.title_en,
+        "heading_en": notification.heading_en,
+        "body_en": notification.body_en,
+        "actions_en": notification.actions_en or [],
+        "lock_seconds": notification.effective_lock_seconds(settings_obj),
+        "include_future_companies": notification.include_future_companies,
+        "auto_send_order": notification.auto_send_order,
+        "created_at": notification.created_at.isoformat(),
+        "lock_completed_at": (
+            state.lock_completed_at.isoformat() if state and state.lock_completed_at else None
+        ),
+        "remind_later_at": (
+            state.remind_later_at.isoformat() if state and state.remind_later_at else None
+        ),
+        "clicked_actions": list(state.clicked_actions or []) if state else [],
+        "dismissed_at": (
+            state.dismissed_at.isoformat() if state and state.dismissed_at else None
+        ),
+        "email_sent_at": (
+            state.email_sent_at.isoformat() if state and state.email_sent_at else None
+        ),
+        "show_popup": notification.show_popup,
+        "is_system": notification.is_system,
+        "is_new": not (state and state.dismissed_at is not None),
+    }
+
+
+def serialize_company_notification_for_admin(
+    notification: CompanyNotification,
+    include_recipients: bool = False,
+    settings_obj=None,
+    scoped_companies=None,
+    staff_read_at=None,
+    can_manage: bool = True,
+) -> dict:
+    recipients_qs = (
+        scoped_companies
+        if scoped_companies is not None
+        else notification.get_recipient_companies()
+    )
+    recipient_ids = list(recipients_qs.values_list("id", flat=True))
+    states_by_company = (
+        {
+            st.company_id: st
+            for st in CompanyNotificationState.objects.filter(
+                notification=notification,
+                company_id__in=recipient_ids,
+            )
+        }
+        if recipient_ids
+        else {}
+    )
+    dismissed_count = sum(
+        1 for st in states_by_company.values() if st.dismissed_at is not None
+    )
+    remind_later_count = sum(
+        1
+        for st in states_by_company.values()
+        if st.remind_later_at is not None and st.dismissed_at is None
+    )
+    read_count = sum(
+        1
+        for st in states_by_company.values()
+        if st.lock_completed_at is not None
+        or st.remind_later_at is not None
+        or st.dismissed_at is not None
+    )
+    unopened_count = max(0, len(recipient_ids) - read_count)
+    clicked_actions_count = sum(
+        1 for st in states_by_company.values() if bool(st.clicked_actions)
+    )
+    email_sent_count = sum(
+        1 for st in states_by_company.values() if st.email_sent_at is not None
+    )
+    created_by = notification.created_by
+    if created_by:
+        full_name = f"{created_by.first_name} {created_by.last_name}".strip()
+        created_by_label = full_name or created_by.username or created_by.email
+    else:
+        created_by_label = ""
+
+    payload = {
+        "id": notification.id,
+        "title": notification.title,
+        "heading": notification.heading,
+        "body": notification.body,
+        "actions": notification.actions or [],
+        "title_en": notification.title_en,
+        "heading_en": notification.heading_en,
+        "body_en": notification.body_en,
+        "actions_en": notification.actions_en or [],
+        "target_mode": notification.target_mode,
+        "target_statuses": notification.target_statuses or [],
+        "target_company_ids": list(
+            notification.target_companies.values_list("id", flat=True)
+        ),
+        "include_future_companies": notification.include_future_companies,
+        "lock_seconds": notification.effective_lock_seconds(settings_obj),
+        "custom_lock_seconds": notification.lock_seconds,
+        "send_email": notification.send_email,
+        "auto_send_order": notification.auto_send_order,
+        "is_active": notification.is_active,
+        "recipients_count": len(recipient_ids),
+        "dismissed_count": dismissed_count,
+        "remind_later_count": remind_later_count,
+        "read_count": read_count,
+        "unopened_count": unopened_count,
+        "clicked_actions_count": clicked_actions_count,
+        "email_sent_count": email_sent_count,
+        "can_manage": can_manage,
+        "staff_read_at": staff_read_at.isoformat() if staff_read_at else None,
+        "created_by_label": created_by_label,
+        "created_at": notification.created_at.isoformat(),
+    }
+    if include_recipients:
+        payload["recipients"] = [
+            {
+                "id": c.id,
+                "name": c.name,
+                "email": c.email,
+                "status": c.status,
+                "dismissed_at": (
+                    states_by_company[c.id].dismissed_at.isoformat()
+                    if c.id in states_by_company and states_by_company[c.id].dismissed_at
+                    else None
+                ),
+                "remind_later_at": (
+                    states_by_company[c.id].remind_later_at.isoformat()
+                    if c.id in states_by_company and states_by_company[c.id].remind_later_at
+                    else None
+                ),
+                "lock_completed_at": (
+                    states_by_company[c.id].lock_completed_at.isoformat()
+                    if c.id in states_by_company and states_by_company[c.id].lock_completed_at
+                    else None
+                ),
+                "clicked_actions": (
+                    list(states_by_company[c.id].clicked_actions or [])
+                    if c.id in states_by_company
+                    else []
+                ),
+                "email_sent_at": (
+                    states_by_company[c.id].email_sent_at.isoformat()
+                    if c.id in states_by_company and states_by_company[c.id].email_sent_at
+                    else None
+                ),
+            }
+            for c in recipients_qs
+        ]
+    return payload

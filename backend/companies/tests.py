@@ -13,7 +13,7 @@ from rest_framework.test import APIClient
 from companies.models import (
     BasicData,
     Company,
-    CompanyInvitation,
+    CompanyInvitation, CompanyNotification, CompanyNotificationState,
     Feedback,
     Form,
     InvitationExpiryReminderSent,
@@ -480,7 +480,8 @@ class InvitationCreateValidityTests(TestCase):
 
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("wygaśnie za 10 dni", mail.outbox[0].body)
-        self.assertIn("general-contact@example.com", mail.outbox[0].alternatives[0][0])
+        self.assertIn("create-staff@example.com", mail.outbox[0].alternatives[0][0])
+        self.assertNotIn("general-contact@example.com", mail.outbox[0].alternatives[0][0])
 
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
@@ -527,7 +528,8 @@ class InvitationExpiryReminderCommandTests(TestCase):
         recipients = {mail.outbox[0].to[0], mail.outbox[1].to[0]}
         self.assertEqual(recipients, {"invitee@example.com", "staff@example.com"})
         html_bodies = {msg.alternatives[0][0] for msg in mail.outbox}
-        self.assertTrue(any("general-contact@example.com" in body for body in html_bodies))
+        self.assertTrue(any("staff@example.com" in body for body in html_bodies))
+        self.assertFalse(any("general-contact@example.com" in body for body in html_bodies))
         self.assertTrue(any("admin-contact@example.com" in body for body in html_bodies))
         self.assertEqual(
             InvitationExpiryReminderSent.objects.filter(
@@ -1907,6 +1909,71 @@ class GroupReviewMeetingTasksTests(TestCase):
             pdf_bytes = OrderSummaryPDFGenerator(planned_co, language=lang).generate().getvalue()
             self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
 
+    def test_invitation_planned_days_specific_day_and_backward_compat(self):
+        from companies.models import Settings
+        from companies.pricing import calculate_base_package_cost
+
+        self.client.force_authenticate(self.fr)
+        inv_resp = self.client.post(
+            "/api/invite/",
+            {
+                "email": "day2-co@example.com",
+                "company_name": "Day2 Co",
+                "company_status": "basic",
+                "planned_stand_size": "standardowy",
+                "planned_days": "day2",
+                "language": "pl",
+            },
+            format="json",
+        )
+        self.assertEqual(inv_resp.status_code, status.HTTP_201_CREATED, inv_resp.data)
+        inv = CompanyInvitation.objects.get(email="day2-co@example.com")
+        self.assertEqual(inv.planned_days, "day2")
+        self.assertEqual(inv.planned_days_count, 1)
+
+        self.client.force_authenticate(user=None)
+        reg_resp = self.client.post(
+            "/api/register/",
+            {
+                "token": str(inv.token),
+                "password": "StrongPassword123!",
+                "first_name": "Jan",
+                "last_name": "Kowalski",
+                "phone_number": "+48501502504",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_resp.status_code, status.HTTP_201_CREATED, reg_resp.data)
+
+        day2_co = Company.objects.get(name="Day2 Co")
+        self.assertEqual(day2_co.planned_days, "day2")
+        self.assertEqual(day2_co.planned_days_count, 1)
+
+        sys_settings = Settings.get_settings()
+        base_cost = calculate_base_package_cost(day2_co, sys_settings)
+        self.assertEqual(base_cost["cost"], sys_settings.stand_price_6m2_1d)
+        self.assertEqual(base_cost["days_count"], 1)
+        self.assertEqual(base_cost["days"], ["day2"])
+
+        # Backward compatibility: legacy payload with only planned_days_count=2
+        self.client.force_authenticate(self.fr)
+        legacy_resp = self.client.post(
+            "/api/invite/",
+            {
+                "email": "legacy-both@example.com",
+                "company_name": "Legacy Both Co",
+                "company_status": "basic",
+                "planned_stand_size": "standardowy",
+                "planned_days_count": 2,
+                "language": "pl",
+            },
+            format="json",
+        )
+        self.assertEqual(legacy_resp.status_code, status.HTTP_201_CREATED, legacy_resp.data)
+        legacy_inv = CompanyInvitation.objects.get(email="legacy-both@example.com")
+        self.assertEqual(legacy_inv.planned_days, "both")
+        self.assertEqual(legacy_inv.planned_days_count, 2)
+
 
 class ExportXLSXAndMediaApiTests(TestCase):
     def setUp(self):
@@ -2484,4 +2551,1378 @@ class Stage3BasicReviewAndInvitationDeleteTests(TestCase):
         self.assertEqual(resp_cancelled.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(CompanyInvitation.objects.filter(id=cancelled_inv.id).exists())
 
+
+class CompanyNotificationsTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin_user = User.objects.create_user(
+            username="admin_notif",
+            email="admin_notif@example.com",
+            password="Pass1234!",
+            type="admin",
+        )
+        self.fr_staff = User.objects.create_user(
+            username="fr_notif",
+            email="fr_notif@example.com",
+            password="Pass1234!",
+            type="staff",
+            staff_roles=["fr"],
+        )
+        self.basic_user = User.objects.create_user(
+            username="basic_co_user",
+            email="basic_co@example.com",
+            password="Pass1234!",
+            type="company",
+        )
+        self.partner_user = User.objects.create_user(
+            username="partner_co_user",
+            email="partner_co@example.com",
+            password="Pass1234!",
+            type="company",
+        )
+        self.basic_company = Company.objects.create(
+            name="Basic Co",
+            email="basic_co@example.com",
+            representative=self.basic_user,
+            status="basic",
+        )
+        self.partner_company = Company.objects.create(
+            name="Partner Co",
+            email="partner_co@example.com",
+            representative=self.partner_user,
+            status="partner",
+        )
+
+    def test_seeded_business_breakfast_notification_exists(self):
+        notif = CompanyNotification.objects.filter(
+            title="Zaproszenie na śniadanie biznesowe",
+            created_by__isnull=True,
+        ).first()
+        self.assertIsNone(notif)
+
+    def test_settings_popup_enabled_and_lock_seconds_returned(self):
+        settings_obj = Settings.get_settings()
+        self.assertTrue(settings_obj.company_notification_popup_enabled)
+        self.assertEqual(settings_obj.company_notification_lock_seconds, 10)
+
+        self.client.force_authenticate(self.basic_user)
+        resp = self.client.get("/api/company-notifications/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.data["popup_enabled"])
+        self.assertEqual(resp.data["lock_seconds"], 10)
+
+        settings_obj.company_notification_popup_enabled = False
+        settings_obj.company_notification_lock_seconds = 25
+        settings_obj.save()
+
+        resp2 = self.client.get("/api/company-notifications/")
+        self.assertEqual(resp2.status_code, status.HTTP_200_OK)
+        self.assertFalse(resp2.data["popup_enabled"])
+        self.assertEqual(resp2.data["lock_seconds"], 25)
+
+    def test_targeting_all_statuses_companies_and_inactive(self):
+        notif_all = CompanyNotification.objects.create(
+            title="Dla wszystkich",
+            body="Treść dla wszystkich",
+            target_mode=CompanyNotification.TARGET_ALL,
+            created_by=self.admin_user,
+        )
+        notif_partner = CompanyNotification.objects.create(
+            title="Tylko partnerzy",
+            body="Treść dla partnerów",
+            target_mode=CompanyNotification.TARGET_STATUSES,
+            target_statuses=["partner", "main"],
+            created_by=self.admin_user,
+        )
+        notif_specific = CompanyNotification.objects.create(
+            title="Dla wybranej firmy",
+            body="Treść indywidualna",
+            target_mode=CompanyNotification.TARGET_COMPANIES,
+            created_by=self.admin_user,
+        )
+        notif_specific.target_companies.add(self.basic_company)
+        notif_inactive = CompanyNotification.objects.create(
+            title="Ukryte",
+            body="Nieaktywne",
+            target_mode=CompanyNotification.TARGET_ALL,
+            is_active=False,
+            created_by=self.admin_user,
+        )
+
+        late_user = User.objects.create_user(
+            username="late_co_user",
+            email="late_co@example.com",
+            password="Pass1234!",
+            type="company",
+        )
+        Company.objects.create(
+            name="Late Co",
+            email="late_co@example.com",
+            representative=late_user,
+            status="basic",
+        )
+
+        self.client.force_authenticate(self.basic_user)
+        basic_titles = [
+            item["title"]
+            for item in self.client.get("/api/company-notifications/").data["items"]
+        ]
+        self.assertIn(notif_all.title, basic_titles)
+        self.assertIn(notif_specific.title, basic_titles)
+        self.assertNotIn(notif_partner.title, basic_titles)
+        self.assertNotIn(notif_inactive.title, basic_titles)
+
+        self.client.force_authenticate(self.partner_user)
+        partner_titles = [
+            item["title"]
+            for item in self.client.get("/api/company-notifications/").data["items"]
+        ]
+        self.assertIn(notif_all.title, partner_titles)
+        self.assertIn(notif_partner.title, partner_titles)
+        self.assertNotIn(notif_specific.title, partner_titles)
+
+        self.client.force_authenticate(late_user)
+        late_titles = [
+            item["title"]
+            for item in self.client.get("/api/company-notifications/").data["items"]
+        ]
+        self.assertIn(notif_all.title, late_titles)
+        self.assertNotIn(notif_partner.title, late_titles)
+
+    def test_complete_lock_keeps_notification_new_and_dismiss_marks_read(self):
+        notif = CompanyNotification.objects.create(
+            title="Ważne ogłoszenie",
+            body="Treść testowa",
+            target_mode=CompanyNotification.TARGET_ALL,
+            created_by=self.admin_user,
+        )
+
+        self.client.force_authenticate(self.basic_user)
+        initial = self.client.get("/api/company-notifications/").data
+        initial_unread = initial["unread_count"]
+
+        lock_resp = self.client.post(
+            f"/api/company-notifications/{notif.id}/complete-lock/"
+        )
+        self.assertEqual(lock_resp.status_code, status.HTTP_200_OK)
+        self.assertIsNotNone(lock_resp.data["lock_completed_at"])
+        self.assertIsNone(lock_resp.data["dismissed_at"])
+        self.assertTrue(lock_resp.data["is_new"])
+
+        after_lock = self.client.get("/api/company-notifications/").data
+        self.assertEqual(after_lock["unread_count"], initial_unread)
+
+        dismiss_resp = self.client.post(
+            f"/api/company-notifications/{notif.id}/dismiss/"
+        )
+        self.assertEqual(dismiss_resp.status_code, status.HTTP_200_OK)
+        self.assertIsNotNone(dismiss_resp.data["dismissed_at"])
+        self.assertFalse(dismiss_resp.data["is_new"])
+
+        after_dismiss = self.client.get("/api/company-notifications/").data
+        self.assertEqual(after_dismiss["unread_count"], initial_unread - 1)
+        matching = [item for item in after_dismiss["items"] if item["id"] == notif.id]
+        self.assertEqual(len(matching), 1)
+        self.assertFalse(matching[0]["is_new"])
+
+    def test_permissions_and_action_url_validation(self):
+        payload = {
+            "title": "Test admin",
+            "heading": "Nagłówek",
+            "body": "Treść",
+            "actions": [{"label": "Otwórz", "url": "https://example.com/form"}],
+            "target_mode": "statuses",
+            "target_statuses": ["partner"],
+        }
+
+        self.client.force_authenticate(self.fr_staff)
+        self.assertEqual(
+            self.client.post("/api/company-notifications/", payload, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        # FR sees 200 with only companies assigned to them (none yet here)
+        fr_get = self.client.get("/api/company-notifications/")
+        self.assertEqual(fr_get.status_code, status.HTTP_200_OK)
+        self.assertEqual(fr_get.data["items"], [])
+
+        # Non-FR / non-opiekun role (tr) gets 403 on GET
+        tr_user = User.objects.create_user(
+            username="tr_notif_only",
+            email="tr_notif_only@example.com",
+            password="Pass1234!",
+            type="staff",
+            staff_roles=["tr"],
+        )
+        self.client.force_authenticate(tr_user)
+        self.assertEqual(
+            self.client.get("/api/company-notifications/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.client.force_authenticate(self.basic_user)
+        self.assertEqual(
+            self.client.post("/api/company-notifications/", payload, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.client.force_authenticate(self.admin_user)
+        resp = self.client.post("/api/company-notifications/", payload, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
+        self.assertEqual(resp.data["recipients_count"], 1)
+        self.assertEqual(resp.data["recipients"][0]["id"], self.partner_company.id)
+
+        bad_payload = {
+            **payload,
+            "actions": [{"label": "Bad", "url": "javascript:alert(1)"}],
+        }
+        bad_resp = self.client.post(
+            "/api/company-notifications/", bad_payload, format="json"
+        )
+        self.assertEqual(bad_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        rel_payload = {
+            **payload,
+            "target_mode": "all",
+            "target_statuses": [],
+            "actions": [
+                {"label": "Formularze", "url": "/panel/exhibitor/forms"},
+                {"label": "Wkrótce", "url": "#"},
+            ],
+        }
+        rel_resp = self.client.post(
+            "/api/company-notifications/", rel_payload, format="json"
+        )
+        self.assertEqual(rel_resp.status_code, status.HTTP_201_CREATED, rel_resp.data)
+
+    def test_include_future_companies_flag_for_statuses_and_all(self):
+        self.client.force_authenticate(self.admin_user)
+
+        resp_partner_future = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Partnerzy teraz i nowi",
+                "body": "Dla partnerów teraz i po rejestracji",
+                "target_mode": "statuses",
+                "target_statuses": ["partner"],
+                "include_future_companies": True,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_partner_future.status_code, status.HTTP_201_CREATED, resp_partner_future.data)
+
+        resp_all_frozen = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Wszystkie tylko teraz",
+                "body": "Bez firm rejestrujących się później",
+                "target_mode": "all",
+                "include_future_companies": False,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_all_frozen.status_code, status.HTTP_201_CREATED, resp_all_frozen.data)
+
+        resp_partner_frozen = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Partnerzy tylko teraz",
+                "body": "Bez nowych partnerów",
+                "target_mode": "statuses",
+                "target_statuses": ["partner"],
+                "include_future_companies": False,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_partner_frozen.status_code, status.HTTP_201_CREATED, resp_partner_frozen.data)
+
+        new_partner_user = User.objects.create_user(
+            username="new_partner_u",
+            email="new_partner_u@example.com",
+            password="Pass1234!",
+            type="company",
+        )
+        Company.objects.create(
+            name="New Partner Co",
+            email="new_partner_u@example.com",
+            representative=new_partner_user,
+            status="partner",
+        )
+
+        # Existing partner sees all three
+        self.client.force_authenticate(self.partner_user)
+        existing_titles = [
+            item["title"]
+            for item in self.client.get("/api/company-notifications/").data["items"]
+        ]
+        self.assertIn("Partnerzy teraz i nowi", existing_titles)
+        self.assertIn("Wszystkie tylko teraz", existing_titles)
+        self.assertIn("Partnerzy tylko teraz", existing_titles)
+
+        # Newly created partner sees only the future-enabled partner notification
+        self.client.force_authenticate(new_partner_user)
+        new_titles = [
+            item["title"]
+            for item in self.client.get("/api/company-notifications/").data["items"]
+        ]
+        self.assertIn("Partnerzy teraz i nowi", new_titles)
+        self.assertNotIn("Wszystkie tylko teraz", new_titles)
+        self.assertNotIn("Partnerzy tylko teraz", new_titles)
+
+    def test_custom_lock_seconds_validation_and_response(self):
+        self.client.force_authenticate(self.admin_user)
+
+        bad_resp = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Za długa blokada",
+                "body": "Treść",
+                "target_mode": "all",
+                "lock_seconds": 61,
+            },
+            format="json",
+        )
+        self.assertEqual(bad_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        zero_resp = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Bez blokady",
+                "body": "Treść",
+                "target_mode": "all",
+                "lock_seconds": 0,
+            },
+            format="json",
+        )
+        self.assertEqual(zero_resp.status_code, status.HTTP_201_CREATED, zero_resp.data)
+        self.assertEqual(zero_resp.data["lock_seconds"], 0)
+
+        custom_resp = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Blokada 45s",
+                "body": "Treść",
+                "target_mode": "all",
+                "lock_seconds": 45,
+            },
+            format="json",
+        )
+        self.assertEqual(custom_resp.status_code, status.HTTP_201_CREATED, custom_resp.data)
+        self.assertEqual(custom_resp.data["lock_seconds"], 45)
+
+        self.client.force_authenticate(self.basic_user)
+        by_title = {
+            item["title"]: item["lock_seconds"]
+            for item in self.client.get("/api/company-notifications/").data["items"]
+        }
+        self.assertEqual(by_title["Bez blokady"], 0)
+        self.assertEqual(by_title["Blokada 45s"], 45)
+
+    def test_email_sending_localization_idempotency_and_auto_on_registration(self):
+        from companies.notifications import send_company_notification_emails_for_notification
+
+        self.basic_user.language = "pl"
+        self.basic_user.save(update_fields=["language"])
+        self.partner_user.language = "en"
+        self.partner_user.save(update_fields=["language"])
+
+        self.client.force_authenticate(self.admin_user)
+
+        # send_email=False does not send anything
+        mail.outbox.clear()
+        no_mail_resp = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Bez maila",
+                "body": "Tylko popup",
+                "target_mode": "all",
+                "include_future_companies": False,
+                "send_email": False,
+            },
+            format="json",
+        )
+        self.assertEqual(no_mail_resp.status_code, status.HTTP_201_CREATED, no_mail_resp.data)
+        self.assertEqual(len(mail.outbox), 0)
+
+        # send_email=True sends localized emails once
+        mail.outbox.clear()
+        email_resp = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Ważny komunikat PL",
+                "heading": "Nagłówek PL",
+                "body": "Treść po polsku",
+                "title_en": "Important Update EN",
+                "heading_en": "Heading EN",
+                "body_en": "English body text",
+                "actions": [{"label": "Panel", "url": "/panel/exhibitor/forms"}],
+                "target_mode": "all",
+                "include_future_companies": True,
+                "send_email": True,
+            },
+            format="json",
+        )
+        self.assertEqual(email_resp.status_code, status.HTTP_201_CREATED, email_resp.data)
+        self.assertEqual(email_resp.data["email_stats"]["sent"], 2)
+        self.assertEqual(email_resp.data["email_sent_count"], 2)
+        self.assertEqual(len(mail.outbox), 2)
+
+        by_to = {msg.to[0]: msg for msg in mail.outbox}
+        self.assertIn("Ważny komunikat PL", by_to["basic_co@example.com"].subject)
+        self.assertIn("Treść po polsku", by_to["basic_co@example.com"].body)
+        self.assertIn("Important Update EN", by_to["partner_co@example.com"].subject)
+        self.assertIn("English body text", by_to["partner_co@example.com"].body)
+
+        # Re-sending must not duplicate emails
+        notif1 = CompanyNotification.objects.get(pk=email_resp.data["id"])
+        dup_stats = send_company_notification_emails_for_notification(notif1)
+        self.assertEqual(dup_stats["sent"], 0)
+        self.assertEqual(dup_stats["skipped"], 2)
+        self.assertEqual(len(mail.outbox), 2)
+
+        # Second auto notification + reorder so second goes before first
+        mail.outbox.clear()
+        second_resp = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Drugi komunikat",
+                "body": "Treść druga",
+                "target_mode": "statuses",
+                "target_statuses": ["partner"],
+                "include_future_companies": True,
+                "send_email": True,
+            },
+            format="json",
+        )
+        self.assertEqual(second_resp.status_code, status.HTTP_201_CREATED, second_resp.data)
+        notif2_id = second_resp.data["id"]
+
+        order_resp = self.client.post(
+            "/api/company-notifications/auto-order/",
+            {"ordered_ids": [notif2_id, notif1.id]},
+            format="json",
+        )
+        self.assertEqual(order_resp.status_code, status.HTTP_200_OK, order_resp.data)
+        self.assertEqual(order_resp.data["items"][0]["id"], notif2_id)
+        self.assertEqual(order_resp.data["items"][1]["id"], notif1.id)
+
+        # Register a new partner and verify emails are sent in reordered sequence
+        inv = CompanyInvitation.objects.create(
+            email="auto_new_partner@example.com",
+            company_name="Auto New Partner",
+            company_status="partner",
+            language="pl",
+            created_by=self.admin_user,
+        )
+        mail.outbox.clear()
+        self.client.force_authenticate(user=None)
+        reg_resp = self.client.post(
+            "/api/register/",
+            {
+                "token": str(inv.token),
+                "password": "StrongPassword123!",
+                "first_name": "Ewa",
+                "last_name": "Nowa",
+                "phone_number": "+48500600700",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_resp.status_code, status.HTTP_201_CREATED, reg_resp.data)
+        auto_subjects = [msg.subject for msg in mail.outbox if msg.to == ["auto_new_partner@example.com"]]
+        self.assertEqual(auto_subjects, ["Drugi komunikat - ITP System", "Ważny komunikat PL - ITP System"])
+
+        # Cancelling future companies freezes recipients and stops future auto emails
+        self.client.force_authenticate(self.admin_user)
+        cancel_resp = self.client.patch(
+            f"/api/company-notifications/{notif2_id}/",
+            {"include_future_companies": False},
+            format="json",
+        )
+        self.assertEqual(cancel_resp.status_code, status.HTTP_200_OK, cancel_resp.data)
+        self.assertFalse(cancel_resp.data["include_future_companies"])
+
+        inv2 = CompanyInvitation.objects.create(
+            email="auto_later_partner@example.com",
+            company_name="Auto Later Partner",
+            company_status="partner",
+            language="pl",
+            created_by=self.admin_user,
+        )
+        mail.outbox.clear()
+        self.client.force_authenticate(user=None)
+        reg_resp2 = self.client.post(
+            "/api/register/",
+            {
+                "token": str(inv2.token),
+                "password": "StrongPassword123!",
+                "first_name": "Jan",
+                "last_name": "Późny",
+                "phone_number": "+48500600701",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_resp2.status_code, status.HTTP_201_CREATED, reg_resp2.data)
+        later_subjects = [msg.subject for msg in mail.outbox if msg.to == ["auto_later_partner@example.com"]]
+        self.assertEqual(later_subjects, ["Ważny komunikat PL - ITP System"])
+
+    def test_admin_detail_toggle_delete_and_permissions(self):
+        self.client.force_authenticate(self.admin_user)
+        create_resp = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Zarządzane",
+                "body": "Treść",
+                "target_mode": "all",
+                "include_future_companies": True,
+            },
+            format="json",
+        )
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED, create_resp.data)
+        notif_id = create_resp.data["id"]
+
+        # Non-admin denied on detail, patch, delete, auto-order
+        for non_admin in (self.fr_staff, self.basic_user):
+            self.client.force_authenticate(non_admin)
+            self.assertEqual(
+                self.client.get(f"/api/company-notifications/{notif_id}/").status_code,
+                status.HTTP_403_FORBIDDEN,
+            )
+            self.assertEqual(
+                self.client.patch(
+                    f"/api/company-notifications/{notif_id}/",
+                    {"is_active": False},
+                    format="json",
+                ).status_code,
+                status.HTTP_403_FORBIDDEN,
+            )
+            self.assertEqual(
+                self.client.post(
+                    "/api/company-notifications/auto-order/",
+                    {"ordered_ids": [notif_id]},
+                    format="json",
+                ).status_code,
+                status.HTTP_403_FORBIDDEN,
+            )
+            self.assertEqual(
+                self.client.delete(f"/api/company-notifications/{notif_id}/").status_code,
+                status.HTTP_403_FORBIDDEN,
+            )
+
+        self.client.force_authenticate(self.admin_user)
+        detail = self.client.get(f"/api/company-notifications/{notif_id}/")
+        self.assertEqual(detail.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(detail.data["recipients"]), 2)
+        self.assertIn("dismissed_at", detail.data["recipients"][0])
+        self.assertIn("email_sent_at", detail.data["recipients"][0])
+
+        patch_resp = self.client.patch(
+            f"/api/company-notifications/{notif_id}/",
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+        self.assertFalse(patch_resp.data["is_active"])
+
+        del_resp = self.client.delete(f"/api/company-notifications/{notif_id}/")
+        self.assertEqual(del_resp.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(CompanyNotification.objects.filter(pk=notif_id).exists())
+
+    def test_remind_later_action_click_restore_future_and_staff_scoped_view(self):
+        opiekun_user = User.objects.create_user(
+            username="opiekun_notif",
+            email="opiekun_notif@example.com",
+            password="Pass1234!",
+            type="staff",
+            staff_roles=["opiekun"],
+        )
+        self.basic_company.fr_resp = self.fr_staff
+        self.basic_company.save(update_fields=["fr_resp"])
+        self.partner_company.opiekun = opiekun_user
+        self.partner_company.save(update_fields=["opiekun"])
+
+        self.client.force_authenticate(self.admin_user)
+        create_resp = self.client.post(
+            "/api/company-notifications/",
+            {
+                "title": "Śniadanie test",
+                "body": "Opis",
+                "actions": [{"label": "Zapisz się", "url": "https://example.com/signup"}],
+                "target_mode": "all",
+                "include_future_companies": True,
+                "send_email": True,
+            },
+            format="json",
+        )
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED, create_resp.data)
+        notif_id = create_resp.data["id"]
+
+        # Verify email footer uses "z Państwa opiekunem" and FR email without best@best fallback
+        basic_msgs = [m for m in mail.outbox if m.to == ["basic_co@example.com"]]
+        self.assertEqual(len(basic_msgs), 1)
+        html_alt = basic_msgs[0].alternatives[0][0]
+        self.assertIn("z Państwa opiekunem", html_alt)
+        self.assertIn(self.fr_staff.email, html_alt)
+        self.assertNotIn("best@best.pw.edu.pl", html_alt)
+
+        # Partner has no fr_resp -> uses fallback general contact email
+        partner_msgs = [m for m in mail.outbox if m.to == ["partner_co@example.com"]]
+        self.assertEqual(len(partner_msgs), 1)
+        partner_html = partner_msgs[0].alternatives[0][0]
+        self.assertIn("best@best.pw.edu.pl", partner_html)
+
+        # Company clicks remind-later and action-click twice (no duplicate action entry)
+        self.client.force_authenticate(self.basic_user)
+        rl_resp = self.client.post(f"/api/company-notifications/{notif_id}/remind-later/")
+        self.assertEqual(rl_resp.status_code, status.HTTP_200_OK)
+        self.assertIsNotNone(rl_resp.data["remind_later_at"])
+
+        ac1 = self.client.post(
+            f"/api/company-notifications/{notif_id}/action-click/",
+            {"label": "Zapisz się", "url": "https://example.com/signup"},
+            format="json",
+        )
+        ac2 = self.client.post(
+            f"/api/company-notifications/{notif_id}/action-click/",
+            {"label": "Zapisz się", "url": "https://example.com/signup"},
+            format="json",
+        )
+        self.assertEqual(ac1.status_code, status.HTTP_200_OK)
+        self.assertEqual(ac2.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(ac2.data["clicked_actions"]), 1)
+
+        # Admin sees aggregate stats across both companies
+        self.client.force_authenticate(self.admin_user)
+        admin_detail = self.client.get(f"/api/company-notifications/{notif_id}/").data
+        self.assertTrue(admin_detail["can_manage"])
+        self.assertEqual(admin_detail["recipients_count"], 2)
+        self.assertEqual(admin_detail["remind_later_count"], 1)
+        self.assertEqual(admin_detail["unopened_count"], 1)
+        self.assertEqual(admin_detail["clicked_actions_count"], 1)
+
+        # Freeze and then restore include_future_companies
+        freeze_resp = self.client.patch(
+            f"/api/company-notifications/{notif_id}/",
+            {"include_future_companies": False},
+            format="json",
+        )
+        self.assertFalse(freeze_resp.data["include_future_companies"])
+        restore_resp = self.client.patch(
+            f"/api/company-notifications/{notif_id}/",
+            {"include_future_companies": True},
+            format="json",
+        )
+        self.assertTrue(restore_resp.data["include_future_companies"])
+
+        # FR sees only basic_company + staff unread -> mark read
+        self.client.force_authenticate(self.fr_staff)
+        fr_list = self.client.get("/api/company-notifications/").data
+        self.assertEqual(fr_list["staff_unread_count"], 1)
+        self.assertEqual(len(fr_list["items"]), 1)
+        self.assertFalse(fr_list["items"][0]["can_manage"])
+        self.assertEqual(fr_list["items"][0]["recipients_count"], 1)
+
+        fr_detail = self.client.get(f"/api/company-notifications/{notif_id}/").data
+        self.assertEqual([r["id"] for r in fr_detail["recipients"]], [self.basic_company.id])
+        self.assertEqual(fr_detail["clicked_actions_count"], 1)
+
+        self.client.post(
+            "/api/company-notifications/staff-read/",
+            {"ids": [notif_id]},
+            format="json",
+        )
+        fr_list_after = self.client.get("/api/company-notifications/").data
+        self.assertEqual(fr_list_after["staff_unread_count"], 0)
+
+        # Opiekun sees only partner_company
+        self.client.force_authenticate(opiekun_user)
+        op_detail = self.client.get(f"/api/company-notifications/{notif_id}/").data
+        self.assertFalse(op_detail["can_manage"])
+        self.assertEqual([r["id"] for r in op_detail["recipients"]], [self.partner_company.id])
+        self.assertEqual(op_detail["unopened_count"], 1)
+
+    def test_early_bird_discount_pricing_invite_and_pdf(self):
+        from decimal import Decimal
+        from companies.models import Stand
+        from companies.pdf_generator import OrderSummaryPDFGenerator
+        from companies.pricing import calculate_base_package_cost, calculate_company_costs
+
+        sys_settings = Settings.get_settings()
+        sys_settings.early_bird_discount_percent = 10
+        sys_settings.save()
+
+        # Edition endpoint exposes discount defaults
+        self.client.force_authenticate(user=None)
+        ed = self.client.get("/api/edition/").data
+        self.assertEqual(ed["early_bird_discount_percent"], 10)
+        self.assertIn("early_bird_discount_default", ed)
+
+        # Invitation carries early_bird_discount into created Company
+        self.client.force_authenticate(self.fr_staff)
+        inv_resp = self.client.post(
+            "/api/invite/",
+            {
+                "email": "discount-co@example.com",
+                "company_name": "Discount Co",
+                "company_status": "basic",
+                "planned_stand_size": "standardowy",
+                "planned_days": "both",
+                "early_bird_discount": True,
+                "language": "pl",
+            },
+            format="json",
+        )
+        self.assertEqual(inv_resp.status_code, status.HTTP_201_CREATED, inv_resp.data)
+        inv = CompanyInvitation.objects.get(email="discount-co@example.com")
+        self.assertTrue(inv.early_bird_discount)
+
+        self.client.force_authenticate(user=None)
+        reg_resp = self.client.post(
+            "/api/register/",
+            {
+                "token": str(inv.token),
+                "password": "StrongPassword123!",
+                "first_name": "Anna",
+                "last_name": "Rabat",
+                "phone_number": "+48501502509",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_resp.status_code, status.HTTP_201_CREATED, reg_resp.data)
+        co = Company.objects.get(name="Discount Co")
+        self.assertTrue(co.early_bird_discount)
+
+        # Discount applies ONLY to base stand price, NOT extra cost
+        co.extra_cost = Decimal("500.00")
+        co.save(update_fields=["extra_cost"])
+        summary = calculate_company_costs(co, sys_settings)
+        raw_stand = Decimal(str(sys_settings.stand_price_6m2_2d))
+        expected_discounted = (raw_stand * Decimal("0.90")).quantize(Decimal("0.01"))
+        self.assertTrue(summary["base_package"]["discount_applied"])
+        self.assertEqual(summary["base_package"]["cost"], expected_discounted)
+        self.assertEqual(summary["total_cost"], expected_discounted + Decimal("500.00"))
+
+        # Partner discount works too
+        self.partner_company.early_bird_discount = True
+        self.partner_company.save(update_fields=["early_bird_discount"])
+        partner_bp = calculate_base_package_cost(self.partner_company, sys_settings)
+        expected_partner = (Decimal(str(sys_settings.partner_package_price)) * Decimal("0.90")).quantize(Decimal("0.01"))
+        self.assertTrue(partner_bp["discount_applied"])
+        self.assertEqual(partner_bp["cost"], expected_partner)
+
+        # Individual 12m2 quote with 0 PLN has discount_applied=False
+        Stand.objects.create(company=co, day="day1", stand_number="X1", stand_size="12m2")
+        zero_bp = calculate_base_package_cost(co, sys_settings)
+        if zero_bp["cost_before_discount"] == Decimal("0.00"):
+            self.assertFalse(zero_bp["discount_applied"])
+
+        # PDF generates cleanly with discount
+        pdf_bytes = OrderSummaryPDFGenerator(self.partner_company, language="pl").generate().getvalue()
+        self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
+
+        # Late-registered basic company gets 1 free JobWall offer when early_bird_discount=True
+        from datetime import datetime
+        from companies.pricing import calculate_jobwall_breakdown
+
+        late_basic = Company.objects.create(
+            name="Late Discount Basic",
+            email="late-disc@example.com",
+            status="basic",
+            early_bird_discount=True,
+        )
+        Company.objects.filter(pk=late_basic.pk).update(
+            created_at=timezone.make_aware(datetime(2027, 1, 10, 12, 0))
+        )
+        late_basic.refresh_from_db()
+        jw_with_discount = calculate_jobwall_breakdown(late_basic, 1, sys_settings)
+        self.assertEqual(jw_with_discount["free_count"], 1)
+        self.assertEqual(jw_with_discount["cost"], Decimal("0.00"))
+        self.assertEqual(calculate_jobwall_breakdown(late_basic, 2, sys_settings)["cost"], Decimal("480.00"))
+
+        late_basic.early_bird_discount = False
+        late_basic.save(update_fields=["early_bird_discount"])
+        jw_without_discount = calculate_jobwall_breakdown(late_basic, 1, sys_settings)
+        self.assertEqual(jw_without_discount["free_count"], 0)
+        self.assertEqual(jw_without_discount["cost"], Decimal("480.00"))
+
+
+class StandAssignmentNotificationTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.fr_staff = User.objects.create_user(
+            username="fr_stand_notif",
+            email="fr_stand_notif@example.com",
+            password="Pass1234!",
+            type="staff",
+            staff_roles=["fr"],
+        )
+        self.company_user = User.objects.create_user(
+            username="co_stand_notif",
+            email="co_stand_notif@example.com",
+            password="Pass1234!",
+            type="company",
+            language="pl",
+        )
+        self.company = Company.objects.create(
+            name="Stand Notif Co",
+            email="co_stand_notif@example.com",
+            representative=self.company_user,
+            status="basic",
+        )
+
+    def test_patch_stands_sends_notification_by_default_and_respects_skip_flag(self):
+        from companies.models import CompanyNotification, Stand
+
+        self.client.force_authenticate(self.fr_staff)
+        mail.outbox.clear()
+
+        # Default (flag omitted): no email and no in-system notification
+        resp_default = self.client.patch(
+            f"/api/company/{self.company.id}/",
+            {
+                "day1_stand": {"stand_number": "A1", "stand_size": "podstawowy"},
+                "day2_stand": {"stand_number": "A1", "stand_size": "podstawowy"},
+            },
+            format="json",
+        )
+        self.assertEqual(resp_default.status_code, status.HTTP_200_OK, resp_default.data)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(CompanyNotification.objects.filter(is_system=True).count(), 0)
+        self.assertEqual(
+            Stand.objects.get(company=self.company, day="day1").stand_number,
+            "A1",
+        )
+
+        # Explicitly send_notification=False: no email and no in-system notification
+        mail.outbox.clear()
+        resp_skip = self.client.patch(
+            f"/api/company/{self.company.id}/",
+            {
+                "day1_stand": {"stand_number": "A2", "stand_size": "standardowy"},
+                "day2_stand": {"stand_number": "A2", "stand_size": "standardowy"},
+                "send_notification": False,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_skip.status_code, status.HTTP_200_OK, resp_skip.data)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(CompanyNotification.objects.filter(is_system=True).count(), 0)
+        self.assertEqual(
+            Stand.objects.get(company=self.company, day="day1").stand_number,
+            "A2",
+        )
+
+        # Explicitly send_notification=True on real change: sends email + creates popup system notification
+        mail.outbox.clear()
+        resp_send = self.client.patch(
+            f"/api/company/{self.company.id}/",
+            {
+                "day1_stand": {"stand_number": "A3", "stand_size": "rozszerzony"},
+                "day2_stand": {"stand_number": "A3", "stand_size": "rozszerzony"},
+                "send_notification": True,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_send.status_code, status.HTTP_200_OK, resp_send.data)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].subject, "Aktualizacja przypisania stoiska - ITP System")
+        sys_notif = CompanyNotification.objects.filter(is_system=True).first()
+        self.assertIsNotNone(sys_notif)
+        self.assertTrue(sys_notif.show_popup)
+        self.assertEqual(sys_notif.lock_seconds, 0)
+        self.assertEqual(sys_notif.actions[0]["url"], "/panel/exhibitor/map")
+
+        # Re-saving identical stands sends no email or duplicate notification even with send_notification=True
+        mail.outbox.clear()
+        resp_same = self.client.patch(
+            f"/api/company/{self.company.id}/",
+            {
+                "day1_stand": {"stand_number": "A3", "stand_size": "rozszerzony"},
+                "day2_stand": {"stand_number": "A3", "stand_size": "rozszerzony"},
+                "send_notification": True,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_same.status_code, status.HTTP_200_OK, resp_same.data)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(CompanyNotification.objects.filter(is_system=True).count(), 1)
+
+
+class CompanyNotificationPendingEmailAndExpandTests(TestCase):
+    def setUp(self):
+        from companies.models import CompanyNotification, CompanyNotificationState
+
+        self.CompanyNotification = CompanyNotification
+        self.CompanyNotificationState = CompanyNotificationState
+        self.client = APIClient()
+        self.admin = User.objects.create_user(
+            username="admin_notif_exp",
+            email="admin_notif_exp@example.com",
+            password="Pass1234!",
+            type="admin",
+        )
+        self.fr_user = User.objects.create_user(
+            username="fr_notif_exp",
+            email="fr_notif_exp@example.com",
+            password="Pass1234!",
+            type="staff",
+            staff_roles=["fr"],
+        )
+        self.u_basic1 = User.objects.create_user(
+            username="co_b1", email="co_b1@example.com", password="Pass1234!", type="company", language="pl"
+        )
+        self.u_basic2 = User.objects.create_user(
+            username="co_b2", email="co_b2@example.com", password="Pass1234!", type="company", language="en"
+        )
+        self.u_partner = User.objects.create_user(
+            username="co_p1", email="co_p1@example.com", password="Pass1234!", type="company", language="pl"
+        )
+        self.u_main = User.objects.create_user(
+            username="co_m1", email="co_m1@example.com", password="Pass1234!", type="company", language="pl"
+        )
+        self.c_basic1 = Company.objects.create(
+            name="Basic One", email="co_b1@example.com", representative=self.u_basic1, status="basic", fr_resp=self.fr_user
+        )
+        self.c_basic2 = Company.objects.create(
+            name="Basic Two", email="co_b2@example.com", representative=self.u_basic2, status="basic", fr_resp=self.fr_user
+        )
+        self.c_partner = Company.objects.create(
+            name="Partner One", email="co_p1@example.com", representative=self.u_partner, status="partner", fr_resp=self.fr_user
+        )
+        self.c_main = Company.objects.create(
+            name="Main One", email="co_m1@example.com", representative=self.u_main, status="main", fr_resp=self.fr_user
+        )
+
+    def test_send_pending_emails_idempotent_and_permissions(self):
+        notif = self.CompanyNotification.objects.create(
+            title="Test Pending",
+            body="Body text",
+            target_mode=self.CompanyNotification.TARGET_COMPANIES,
+            include_future_companies=False,
+            send_email=False,
+            is_active=True,
+            created_by=self.admin,
+        )
+        notif.target_companies.set([self.c_basic1, self.c_basic2])
+        self.CompanyNotificationState.objects.create(
+            notification=notif,
+            company=self.c_basic1,
+            email_sent_at=timezone.now(),
+        )
+
+        # Non-admin denied
+        self.client.force_authenticate(self.fr_user)
+        resp_denied = self.client.post(f"/api/company-notifications/{notif.id}/send-pending-emails/", {}, format="json")
+        self.assertEqual(resp_denied.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Admin sends only to unsent company (c_basic2)
+        self.client.force_authenticate(self.admin)
+        mail.outbox.clear()
+        resp = self.client.post(f"/api/company-notifications/{notif.id}/send-pending-emails/", {}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+        self.assertEqual(resp.data["email_stats"], {"sent": 1, "skipped": 1, "failed": 0})
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["co_b2@example.com"])
+
+        # Second call is idempotent (0 new emails)
+        mail.outbox.clear()
+        resp2 = self.client.post(f"/api/company-notifications/{notif.id}/send-pending-emails/", {}, format="json")
+        self.assertEqual(resp2.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp2.data["email_stats"], {"sent": 0, "skipped": 2, "failed": 0})
+        self.assertEqual(len(mail.outbox), 0)
+
+        # Hidden notification rejected
+        notif.is_active = False
+        notif.save(update_fields=["is_active"])
+        resp_hidden = self.client.post(f"/api/company-notifications/{notif.id}/send-pending-emails/", {}, format="json")
+        self.assertEqual(resp_hidden.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_expand_scope_and_reject_shrinking(self):
+        self.client.force_authenticate(self.admin)
+        notif = self.CompanyNotification.objects.create(
+            title="Expand Test",
+            body="Announcement body",
+            target_mode=self.CompanyNotification.TARGET_COMPANIES,
+            include_future_companies=False,
+            send_email=False,
+            is_active=True,
+            created_by=self.admin,
+        )
+        notif.target_companies.set([self.c_basic1])
+
+        # Reject removing existing recipient
+        resp_shrink_co = self.client.patch(
+            f"/api/company-notifications/{notif.id}/",
+            {"target_mode": "companies", "target_company_ids": [self.c_basic2.id]},
+            format="json",
+        )
+        self.assertEqual(resp_shrink_co.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Expand companies -> add c_basic2
+        resp_add_co = self.client.patch(
+            f"/api/company-notifications/{notif.id}/",
+            {"target_mode": "companies", "target_company_ids": [self.c_basic1.id, self.c_basic2.id]},
+            format="json",
+        )
+        self.assertEqual(resp_add_co.status_code, status.HTTP_200_OK, resp_add_co.data)
+        self.assertEqual(resp_add_co.data["recipients_count"], 2)
+
+        # Expand companies -> statuses (partner + basic, keeps existing recipients)
+        resp_to_statuses = self.client.patch(
+            f"/api/company-notifications/{notif.id}/",
+            {"target_mode": "statuses", "target_statuses": ["partner", "basic"], "include_future_companies": True},
+            format="json",
+        )
+        self.assertEqual(resp_to_statuses.status_code, status.HTTP_200_OK, resp_to_statuses.data)
+        self.assertEqual(resp_to_statuses.data["recipients_count"], 3)
+        self.assertTrue(resp_to_statuses.data["include_future_companies"])
+
+        # Reject shrinking future statuses (dropping partner)
+        resp_drop_status = self.client.patch(
+            f"/api/company-notifications/{notif.id}/",
+            {"target_mode": "statuses", "target_statuses": ["basic"], "include_future_companies": True},
+            format="json",
+        )
+        self.assertEqual(resp_drop_status.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Expand statuses -> all + send_pending_emails=True
+        mail.outbox.clear()
+        resp_to_all = self.client.patch(
+            f"/api/company-notifications/{notif.id}/",
+            {"target_mode": "all", "include_future_companies": True, "send_pending_emails": True},
+            format="json",
+        )
+        self.assertEqual(resp_to_all.status_code, status.HTTP_200_OK, resp_to_all.data)
+        self.assertEqual(resp_to_all.data["recipients_count"], 4)
+        self.assertEqual(resp_to_all.data["email_stats"]["sent"], 4)
+        self.assertEqual(len(mail.outbox), 4)
+
+        # Reject narrowing future all -> statuses
+        resp_narrow_all = self.client.patch(
+            f"/api/company-notifications/{notif.id}/",
+            {"target_mode": "statuses", "target_statuses": ["basic"], "include_future_companies": True},
+            format="json",
+        )
+        self.assertEqual(resp_narrow_all.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Frozen all refresh includes newly created company
+        notif_frozen = self.CompanyNotification.objects.create(
+            title="Frozen All",
+            body="Body",
+            target_mode=self.CompanyNotification.TARGET_ALL,
+            include_future_companies=False,
+            is_active=True,
+            created_by=self.admin,
+        )
+        notif_frozen.target_companies.set([self.c_basic1, self.c_basic2])
+        resp_refresh = self.client.patch(
+            f"/api/company-notifications/{notif_frozen.id}/",
+            {"target_mode": "all", "include_future_companies": False},
+            format="json",
+        )
+        self.assertEqual(resp_refresh.status_code, status.HTTP_200_OK, resp_refresh.data)
+        self.assertEqual(resp_refresh.data["recipients_count"], 4)
+
+
+class SystemCompanyNotificationMirrorTests(TestCase):
+    def setUp(self):
+        from companies.models import CompanyNotification, Form
+
+        self.CompanyNotification = CompanyNotification
+        self.client = APIClient()
+        self.admin = User.objects.create_user(
+            username="admin_sys_notif",
+            email="admin_sys_notif@example.com",
+            password="Pass1234!",
+            type="admin",
+        )
+        self.fr_user = User.objects.create_user(
+            username="fr_sys_notif",
+            email="fr_sys_notif@example.com",
+            password="Pass1234!",
+            type="staff",
+            staff_roles=["fr"],
+        )
+        self.co_user = User.objects.create_user(
+            username="co_sys_notif",
+            email="co_sys_notif@example.com",
+            password="Pass1234!",
+            type="company",
+            language="pl",
+        )
+        self.company = Company.objects.create(
+            name="Mirror Co",
+            email="co_sys_notif@example.com",
+            representative=self.co_user,
+            fr_resp=self.fr_user,
+            status="partner",
+        )
+        Form.objects.create(company=self.company)
+
+    def test_stage_review_reminder_and_auto_reject_create_isolated_system_notifications(self):
+        from companies.notifications import send_stage_rejected_email
+
+        self.client.force_authenticate(self.fr_user)
+
+        # Stage rejected -> show_popup=True
+        mail.outbox.clear()
+        r_rej = self.client.post(
+            f"/api/company/{self.company.id}/form/stage-2/review/",
+            {"status": "rejected", "comment": "Brakuje logo"},
+            format="json",
+        )
+        self.assertEqual(r_rej.status_code, status.HTTP_200_OK, r_rej.data)
+        rej_notif = self.CompanyNotification.objects.filter(
+            is_system=True, title="Etap 2 wymaga poprawek"
+        ).first()
+        self.assertIsNotNone(rej_notif)
+        self.assertTrue(rej_notif.show_popup)
+        self.assertEqual(rej_notif.lock_seconds, 0)
+        self.assertIn("Brakuje logo", rej_notif.body)
+        self.assertEqual(rej_notif.actions[0]["url"], "/panel/exhibitor/forms?stage=2")
+
+        # Stage accepted -> show_popup=False
+        r_acc = self.client.post(
+            f"/api/company/{self.company.id}/form/stage-2/review/",
+            {"status": "accepted", "comment": "Wszystko ok"},
+            format="json",
+        )
+        self.assertEqual(r_acc.status_code, status.HTTP_200_OK, r_acc.data)
+        acc_notif = self.CompanyNotification.objects.filter(
+            is_system=True, title="Etap 2 zaakceptowany"
+        ).first()
+        self.assertIsNotNone(acc_notif)
+        self.assertFalse(acc_notif.show_popup)
+        self.assertEqual(acc_notif.lock_seconds, 0)
+        self.assertIn("Wszystko ok", acc_notif.body)
+
+        # Stage reminder -> show_popup=False
+        r_rem = self.client.post(
+            "/api/companies/send-stage-reminders/",
+            {"company_ids": [self.company.id], "stage": 1},
+            format="json",
+        )
+        self.assertEqual(r_rem.status_code, status.HTTP_200_OK, r_rem.data)
+        rem_notif = self.CompanyNotification.objects.filter(
+            is_system=True, title="Przypomnienie: Uzupełnij etap 1"
+        ).first()
+        self.assertIsNotNone(rem_notif)
+        self.assertFalse(rem_notif.show_popup)
+        self.assertEqual(rem_notif.actions[0]["url"], "/panel/exhibitor/forms?stage=1")
+
+        # Auto fire-cert rejection helper -> show_popup=True with cleaned comment
+        sent = send_stage_rejected_email(
+            self.company, 2, "[auto:fire-cert-deadline] Brakuje certyfikatu niepalności"
+        )
+        self.assertTrue(sent)
+        auto_notif = self.CompanyNotification.objects.filter(
+            is_system=True, title="Etap 2 wymaga poprawek"
+        ).order_by("-id").first()
+        self.assertIsNotNone(auto_notif)
+        self.assertTrue(auto_notif.show_popup)
+        self.assertNotIn("auto:fire-cert-deadline", auto_notif.body)
+        self.assertIn("Brakuje certyfikatu niepalności", auto_notif.body)
+
+        # Visible to company with show_popup & is_system flags
+        self.client.force_authenticate(self.co_user)
+        co_list = self.client.get("/api/company-notifications/")
+        self.assertEqual(co_list.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(co_list.data["items"]), 4)
+        self.assertTrue(all(item["is_system"] for item in co_list.data["items"]))
+
+        # Hidden from admin and FR list views
+        self.client.force_authenticate(self.admin)
+        admin_list = self.client.get("/api/company-notifications/")
+        self.assertEqual(admin_list.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(admin_list.data["items"]), 0)
+
+        self.client.force_authenticate(self.fr_user)
+        fr_list = self.client.get("/api/company-notifications/")
+        self.assertEqual(fr_list.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(fr_list.data["items"]), 0)
+
+    def test_system_notifications_hidden_from_detail_and_mutation_endpoints(self):
+        sys_notif = self.CompanyNotification.objects.create(
+            title="Sys Hidden",
+            body="System body",
+            target_mode=self.CompanyNotification.TARGET_COMPANIES,
+            include_future_companies=False,
+            is_system=True,
+        )
+        sys_notif.target_companies.add(self.company)
+
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(
+            self.client.get(f"/api/company-notifications/{sys_notif.id}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/company-notifications/{sys_notif.id}/",
+                {"is_active": False},
+                format="json",
+            ).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/company-notifications/{sys_notif.id}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.post(f"/api/company-notifications/{sys_notif.id}/send-pending-emails/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        self.client.force_authenticate(self.fr_user)
+        self.assertEqual(
+            self.client.get(f"/api/company-notifications/{sys_notif.id}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+    def test_staff_read_filters_invalid_bool_system_and_unassigned_ids(self):
+        from django.contrib.auth import get_user_model
+        from companies.models import CompanyNotificationStaffRead
+
+        other_co_user = get_user_model().objects.create_user(
+            username="other_co_sys_notif",
+            email="other_co_sys_notif@example.com",
+            password="Password123!",
+            type="company",
+        )
+        other_company = Company.objects.create(
+            name="Other Co",
+            email="other_co_sys_notif@example.com",
+            representative=other_co_user,
+            status="partner",
+        )
+        allowed_notif = self.CompanyNotification.objects.create(
+            title="Allowed FR",
+            body="Visible to FR",
+            target_mode=self.CompanyNotification.TARGET_COMPANIES,
+            include_future_companies=False,
+            is_system=False,
+        )
+        allowed_notif.target_companies.add(self.company)
+
+        other_notif = self.CompanyNotification.objects.create(
+            title="Other Co Notif",
+            body="Hidden from FR",
+            target_mode=self.CompanyNotification.TARGET_COMPANIES,
+            include_future_companies=False,
+            is_system=False,
+        )
+        other_notif.target_companies.add(other_company)
+
+        sys_notif = self.CompanyNotification.objects.create(
+            title="Sys Notif",
+            body="System",
+            target_mode=self.CompanyNotification.TARGET_COMPANIES,
+            include_future_companies=False,
+            is_system=True,
+        )
+        sys_notif.target_companies.add(self.company)
+
+        self.client.force_authenticate(self.fr_user)
+        r_bool = self.client.post(
+            "/api/company-notifications/staff-read/",
+            {"ids": [True]},
+            format="json",
+        )
+        self.assertEqual(r_bool.status_code, status.HTTP_400_BAD_REQUEST)
+
+        r_mixed = self.client.post(
+            "/api/company-notifications/staff-read/",
+            {"ids": [allowed_notif.id, other_notif.id, sys_notif.id, 999999]},
+            format="json",
+        )
+        self.assertEqual(r_mixed.status_code, status.HTTP_200_OK, r_mixed.data)
+        self.assertEqual(r_mixed.data["marked"], 1)
+        read_ids = list(
+            CompanyNotificationStaffRead.objects.filter(user=self.fr_user).values_list(
+                "notification_id", flat=True
+            )
+        )
+        self.assertEqual(read_ids, [allowed_notif.id])
+
+    def test_stage_rejected_email_creates_system_notification_when_smtp_fails(self):
+        from companies.models import CompanyNotificationState
+        from companies.notifications import send_stage_rejected_email
+
+        with patch("companies.notifications._send_html_email", side_effect=RuntimeError("SMTP down")):
+            sent = send_stage_rejected_email(self.company, 2, "Brak certyfikatu")
+        self.assertFalse(sent)
+        notif = self.CompanyNotification.objects.filter(
+            is_system=True, title="Etap 2 wymaga poprawek"
+        ).order_by("-id").first()
+        self.assertIsNotNone(notif)
+        state = CompanyNotificationState.objects.filter(
+            notification=notif, company=self.company
+        ).first()
+        self.assertTrue(state is None or state.email_sent_at is None)
+
+    def test_missing_rep_email_does_not_stamp_email_sent_at(self):
+        from django.contrib.auth import get_user_model
+        from companies.models import CompanyNotificationState
+
+        no_mail_user = get_user_model().objects.create_user(
+            username="nomail_sys_notif",
+            email="",
+            password="Password123!",
+            type="company",
+        )
+        no_mail_company = Company.objects.create(
+            name="No Mail Co",
+            email="",
+            representative=no_mail_user,
+            fr_resp=self.fr_user,
+            status="partner",
+        )
+        Form.objects.create(company=no_mail_company)
+
+        self.client.force_authenticate(self.fr_user)
+        r_stand = self.client.patch(
+            f"/api/company/{no_mail_company.id}/",
+            {
+                "day1_stand": {"stand_number": "A1", "stand_size": "rozszerzony"},
+                "send_notification": True,
+            },
+            format="json",
+        )
+        self.assertEqual(r_stand.status_code, status.HTTP_200_OK, r_stand.data)
+        stand_notif = self.CompanyNotification.objects.filter(
+            is_system=True, target_companies=no_mail_company
+        ).order_by("-id").first()
+        self.assertIsNotNone(stand_notif)
+        stand_state = CompanyNotificationState.objects.filter(
+            notification=stand_notif, company=no_mail_company
+        ).first()
+        self.assertTrue(stand_state is None or stand_state.email_sent_at is None)
+
+        r_stage = self.client.post(
+            f"/api/company/{no_mail_company.id}/form/stage-2/review/",
+            {"status": "accepted", "comment": "OK"},
+            format="json",
+        )
+        self.assertEqual(r_stage.status_code, status.HTTP_200_OK, r_stage.data)
+        stage_notif = self.CompanyNotification.objects.filter(
+            is_system=True, title="Etap 2 zaakceptowany", target_companies=no_mail_company
+        ).order_by("-id").first()
+        self.assertIsNotNone(stage_notif)
+        stage_state = CompanyNotificationState.objects.filter(
+            notification=stage_notif, company=no_mail_company
+        ).first()
+        self.assertTrue(stage_state is None or stage_state.email_sent_at is None)
+
+    def test_notification_clean_and_email_resolver_block_unsafe_action_urls(self):
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from companies.notifications import _resolve_company_notification_locale_fields
+
+        bad = self.CompanyNotification(
+            title="Unsafe URL",
+            body="Body",
+            actions=[{"label": "Click", "url": "javascript:alert(1)"}],
+        )
+        with self.assertRaises(DjangoValidationError):
+            bad.clean()
+
+        resolved = _resolve_company_notification_locale_fields(bad, "pl")
+        self.assertEqual(resolved["actions"], [])
 

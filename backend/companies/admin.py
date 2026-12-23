@@ -3,6 +3,8 @@ from django.contrib import admin
 from .models import (
     Company,
     CompanyInvitation,
+    CompanyNotification,
+    CompanyNotificationState,
     Form,
     Feedback,
     EquipmentItem,
@@ -158,6 +160,10 @@ class SettingsAdmin(admin.ModelAdmin):
             'fields': ('partner_package_price', 'main_partner_package_price'),
             'description': 'Pakiety dwudniowe ze stoiskiem 8 m² (kwoty w PLN netto).'
         }),
+        ('Rabat za wczesne zgłoszenie', {
+            'fields': ('early_bird_discount_percent', 'early_bird_discount_deadline'),
+            'description': 'Rabat na pakiet podstawowy (stoisko lub pakiet partnerski, bez wyposażenia i dodatków). Do podanej daty domyślnie zaznaczony w oknie zaproszenia.'
+        }),
         ('JobWall — limity i pakiety (netto)', {
             'fields': (
                 ('jobwall_free_basic_early', 'jobwall_early_deadline', 'jobwall_free_basic_late'),
@@ -212,6 +218,13 @@ class SettingsAdmin(admin.ModelAdmin):
             'fields': ('terms_pdf', 'carpet_catalog_image'),
             'description': 'Pliki udostępniane wystawcom w formularzu zgłoszeniowym.'
         }),
+        ('Powiadomienia dla firm', {
+            'fields': (
+                'company_notification_popup_enabled',
+                'company_notification_lock_seconds',
+            ),
+            'description': 'Sterowanie oknem powiadomień wyświetlanym firmom po zalogowaniu oraz czasem pierwszej blokady.'
+        }),
     )
 
     def has_add_permission(self, request):
@@ -228,3 +241,57 @@ class FAQItemAdmin(admin.ModelAdmin):
     list_editable = ('order', 'is_active')
     search_fields = ('question_pl', 'answer_pl', 'question_en', 'answer_en')
     ordering = ('category', 'order', 'id')
+
+
+@admin.register(CompanyNotification)
+class CompanyNotificationAdmin(admin.ModelAdmin):
+    list_display = (
+        'id',
+        'title',
+        'target_mode',
+        'include_future_companies',
+        'show_popup',
+        'is_system',
+        'lock_seconds',
+        'send_email',
+        'auto_send_order',
+        'is_active',
+        'created_by',
+        'created_at',
+    )
+    list_filter = ('is_active', 'is_system', 'show_popup', 'target_mode', 'include_future_companies', 'send_email', 'created_at')
+    list_editable = ('is_active',)
+    search_fields = ('title', 'heading', 'body', 'title_en', 'heading_en', 'body_en')
+    filter_horizontal = ('target_companies',)
+    readonly_fields = ('created_at', 'updated_at')
+    fieldsets = (
+        ('Treść główna', {
+            'fields': ('title', 'heading', 'body', 'actions'),
+        }),
+        ('Wersja angielska (opcjonalnie)', {
+            'fields': ('title_en', 'heading_en', 'body_en', 'actions_en'),
+            'classes': ('collapse',),
+        }),
+        ('Odbiorcy', {
+            'fields': ('target_mode', 'include_future_companies', 'target_statuses', 'target_companies'),
+        }),
+        ('Wyświetlanie i e-mail', {
+            'fields': ('show_popup', 'lock_seconds', 'send_email', 'auto_send_order'),
+        }),
+        ('Status i metadane', {
+            'fields': ('is_active', 'is_system', 'created_by', 'created_at', 'updated_at'),
+        }),
+    )
+
+    def save_model(self, request, obj, form, change):
+        if not change and not obj.created_by:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+
+
+@admin.register(CompanyNotificationState)
+class CompanyNotificationStateAdmin(admin.ModelAdmin):
+    list_display = ('notification', 'company', 'lock_completed_at', 'remind_later_at', 'dismissed_at', 'email_sent_at', 'updated_at')
+    list_filter = ('notification',)
+    search_fields = ('company__name', 'notification__title')
+    readonly_fields = ('updated_at',)

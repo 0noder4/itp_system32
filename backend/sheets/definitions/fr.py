@@ -4,7 +4,7 @@ from __future__ import annotations
 from users.models import STAFF_ROLE_FR, STAFF_ROLE_LG
 
 from ..registry import SheetDef, TabDef
-from .common import IDENTITY_COLUMNS, STATUS_COLUMNS
+from .common import COMPANY_STATUS, IDENTITY_COLUMNS, STATUS_COLUMNS
 from .form_columns import (
     CATALOGUE_LOGO,
     CATALOGUE_TEXT,
@@ -14,6 +14,7 @@ from .form_columns import (
     COMPANY_LANGUAGE,
     COMPANY_NIP,
     COMPANY_REPRESENTATIVE,
+    EARLY_BIRD_DISCOUNT,
     EQUIPMENT_PAID,
     EXTRA_COST,
     EXTRA_COST_DESCRIPTION,
@@ -25,6 +26,8 @@ from .form_columns import (
     MONEY_TOTAL,
     ORDER_PDF,
     PACKAGE_COST,
+    PLANNED_DAYS,
+    PLANNED_STAND_SIZE,
     PUBLICATION,
 )
 
@@ -71,7 +74,11 @@ FR_SHEET = SheetDef(
             prefetch_related=('stand_details__equipment_selections__equipment_item', 'finaldata__lunches', 'jobwalls'),
             columns=(
                 *IDENTITY_COLUMNS,
-                *STATUS_COLUMNS,
+                *(c for c in STATUS_COLUMNS if c is not COMPANY_STATUS),
+                COMPANY_STATUS,
+                PLANNED_STAND_SIZE,
+                PLANNED_DAYS,
+                EARLY_BIRD_DISCOUNT,
                 PACKAGE_COST,
                 EQUIPMENT_PAID,
                 LUNCH_EXTRA_COST,

@@ -15,13 +15,15 @@ from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
-from users.permissions import HasStaffRole, IsAdmin, user_has_staff_role
+from users.permissions import HasStaffRole, IsAdmin, IsCompany, user_has_staff_role
 
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
+from django.db.models import Max, Q
 from django.utils import timezone
 
 from .models import (
-    Company, CompanyInvitation, Form, Feedback, BasicData, Address,
+    Company, CompanyInvitation, CompanyNotification, CompanyNotificationStaffRead, CompanyNotificationState,
+    Form, Feedback, BasicData, Address,
     StandDetails, Stand, EquipmentItem, EquipmentSelection, Workshop, Jobwall,
     Description, FinalData, Lunch, PDI, PDIAttendee, Exhibitor, Settings,
     InvitationExpiryReminderSent, MapLayout, FAQItem, compute_invitation_expires_at,
@@ -42,9 +44,17 @@ from .map_layout_service import (
     serialize_layout,
 )
 from .notifications import (
+    create_stage_accepted_system_notification,
+    create_stage_rejected_system_notification,
+    create_stage_reminder_system_notification,
+    create_stand_assignment_system_notification,
+    create_website_published_system_notification,
     invitation_calendar_date,
+    send_auto_company_notification_emails_for_new_company,
+    send_company_notification_emails_for_notification,
     send_invitation_expiry_reminder_exhibitor,
     send_stage_pending_fr_email,
+    send_website_published_email,
     today_in_invitation_tz,
 )
 from .pricing import (
@@ -61,6 +71,10 @@ from .serializers import (
     PDISerializer, PDIAttendeeSerializer, ExhibitorSerializer,
     Stage1Serializer, Stage2Serializer, Stage4Serializer, Stage5Serializer,
     FAQItemSerializer,
+    CompanyNotificationCreateSerializer,
+    CompanyNotificationUpdateSerializer,
+    serialize_company_notification_for_admin,
+    serialize_company_notification_for_company,
 )
 
 logger = logging.getLogger(__name__)
@@ -375,15 +389,33 @@ class CompanyDetailView(APIView):
                 Stand.objects.filter(company=company, day=day_key).delete()
                 stands_changed = True
         
-        # Send email notification if stands were changed
-        if stands_changed:
-            logger.info(f"Stand assignment changed for company {company.id}, sending email notification")
+        # Send email + in-system notification only when explicitly requested
+        raw_send_notification = request.data.get('send_notification', False)
+        if isinstance(raw_send_notification, str):
+            send_notification = raw_send_notification.strip().lower() not in ('false', '0', 'no', '')
+        else:
+            send_notification = bool(raw_send_notification)
+
+        if stands_changed and send_notification:
+            logger.info(f"Stand assignment changed for company {company.id}, sending notification")
+            email_sent = False
             try:
-                self._send_stand_assignment_email(company)
-                logger.info(f"Stand assignment email sent successfully for company {company.id}")
+                email_sent = bool(self._send_stand_assignment_email(company))
+                if email_sent:
+                    logger.info(f"Stand assignment email sent successfully for company {company.id}")
             except Exception as e:
                 logger.error(f"Error sending stand assignment email for company {company.id}: {e}", exc_info=True)
                 # Don't fail the request if email fails
+            try:
+                create_stand_assignment_system_notification(
+                    company,
+                    created_by=request.user,
+                    email_sent=email_sent,
+                )
+            except Exception as e:
+                logger.error(f"Error creating stand assignment system notification for company {company.id}: {e}", exc_info=True)
+        elif stands_changed and not send_notification:
+            logger.info(f"Stand assignment changed for company {company.id}, notification not requested")
         else:
             logger.info(f"No stand changes detected for company {company.id}")
         
@@ -392,12 +424,12 @@ class CompanyDetailView(APIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
     
     def _send_stand_assignment_email(self, company):
-        """Send email notification when stand assignment is updated"""
+        """Send email notification when stand assignment is updated. Returns True if sent, False if skipped."""
         # Get company representative
         representative = company.representative
         if not representative or not representative.email:
             logger.warning(f"No representative email found for company {company.id}")
-            return
+            return False
         
         logger.info(f"Sending stand assignment email to {representative.email} for company {company.id}")
         
@@ -455,11 +487,11 @@ class CompanyDetailView(APIView):
         
         # Build contact text for plain messages
         if staff_email:
-            contact_text_en = f' your staff contact at {staff_email} or us at {default_email}'
-            contact_text_pl = f' z przydzielonym opiekunem pod adresem {staff_email} lub z nami pod adresem {default_email}'
+            contact_text_en = f" your account manager at {staff_email}"
+            contact_text_pl = f" z Państwa opiekunem pod adresem {staff_email}"
         else:
-            contact_text_en = f' us at {default_email}'
-            contact_text_pl = f' z nami pod adresem {default_email}'
+            contact_text_en = f" us at {default_email}"
+            contact_text_pl = f" z nami pod adresem {default_email}"
         
         # Get job fair dates from settings
         system_settings = Settings.get_settings()
@@ -531,6 +563,7 @@ W razie pytań prosimy o kontakt{contact_text_pl}."""
             email_message.attach_alternative(html_content, "text/html")
             email_message.send(fail_silently=False)
             logger.info(f"Email sent successfully to {representative.email}")
+            return True
         except Exception as e:
             logger.error(f"Error sending email to {representative.email}: {e}", exc_info=True)
             raise
@@ -810,7 +843,20 @@ class CompanyRegistrationView(APIView):
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         
         try:
-            serializer.save()
+            user = serializer.save()
+            company = (
+                Company.objects.select_related("representative", "fr_resp")
+                .filter(representative=user)
+                .first()
+            )
+            if company:
+                try:
+                    send_auto_company_notification_emails_for_new_company(company)
+                except Exception as mail_exc:
+                    logger.error(
+                        f"Error sending auto company notification emails for company {company.id}: {mail_exc}",
+                        exc_info=True,
+                    )
             return Response({"message": "Company registration successful"}, status=status.HTTP_201_CREATED)
         except Exception as e:
             logger.error(f"Error in CompanyRegistrationView.post: {e}", exc_info=True)
@@ -1991,24 +2037,46 @@ class FormReviewView(APIView):
         setattr(form, f'stage_{stage_num}_completed', (feedback_status == 'accepted'))
         form.save()
         
-        # Send email notification if status is accepted or rejected
+        # Send email + in-system notification if status is accepted or rejected
         if should_notify:
+            email_sent = False
             try:
-                self._send_stage_feedback_email(company, stage_num, feedback_status, feedback_comment)
+                email_sent = bool(
+                    self._send_stage_feedback_email(company, stage_num, feedback_status, feedback_comment)
+                )
             except Exception as e:
                 # Log the error but don't fail the request
                 logger.error(f"Error sending stage feedback email: {e}", exc_info=True)
+            try:
+                if feedback_status == 'accepted':
+                    create_stage_accepted_system_notification(
+                        company,
+                        stage_num,
+                        comment=feedback_comment,
+                        created_by=request.user,
+                        email_sent=email_sent,
+                    )
+                else:
+                    create_stage_rejected_system_notification(
+                        company,
+                        stage_num,
+                        comment=feedback_comment,
+                        created_by=request.user,
+                        email_sent=email_sent,
+                    )
+            except Exception as e:
+                logger.error(f"Error creating stage feedback system notification: {e}", exc_info=True)
         
         serializer = FeedbackSerializer(feedback)
         return Response(serializer.data, status=status.HTTP_200_OK)
     
     def _send_stage_feedback_email(self, company, stage_num, status, comment):
-        """Send email notification when stage is accepted or rejected"""
+        """Send email notification when stage is accepted or rejected. Returns True if sent, False if skipped."""
         # Get company representative
         representative = company.representative
         if not representative or not representative.email:
             logger.warning(f"No representative email found for company {company.id}")
-            return
+            return False
         
         # Get language preference (default to Polish)
         language = getattr(representative, 'language', 'pl') or 'pl'
@@ -2053,11 +2121,11 @@ class FormReviewView(APIView):
         
         # Build contact text for plain messages
         if staff_email:
-            contact_text_en = f' your staff contact at {staff_email} or us at {default_email}'
-            contact_text_pl = f' z przydzielonym opiekunem pod adresem {staff_email} lub z nami pod adresem {default_email}'
+            contact_text_en = f" your account manager at {staff_email}"
+            contact_text_pl = f" z Państwa opiekunem pod adresem {staff_email}"
         else:
-            contact_text_en = f' us at {default_email}'
-            contact_text_pl = f' z nami pod adresem {default_email}'
+            contact_text_en = f" us at {default_email}"
+            contact_text_pl = f" z nami pod adresem {default_email}"
         
         # Plain text message
         if status == 'accepted':
@@ -2115,6 +2183,7 @@ W razie pytań prosimy o kontakt{contact_text_pl}."""
         )
         email_message.attach_alternative(html_content, "text/html")
         email_message.send(fail_silently=False)
+        return True
 
 # wszystkie feedbacki
 class CompanyFeedbackListView(APIView):
@@ -2332,6 +2401,19 @@ class EditionNumberView(APIView):
             settings = Settings.get_settings()
             return Response({
                 'edition_number': settings.edition_number,
+                'day1_date': settings.day1_date.strftime('%d.%m.%Y') if settings.day1_date else None,
+                'day2_date': settings.day2_date.strftime('%d.%m.%Y') if settings.day2_date else None,
+                'early_bird_discount_percent': int(settings.early_bird_discount_percent),
+                'early_bird_discount_deadline': (
+                    settings.early_bird_discount_deadline.strftime('%d.%m.%Y')
+                    if settings.early_bird_discount_deadline
+                    else None
+                ),
+                'early_bird_discount_default': bool(
+                    settings.early_bird_discount_percent > 0
+                    and settings.early_bird_discount_deadline
+                    and timezone.localdate() <= settings.early_bird_discount_deadline
+                ),
             }, status=status.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error in EditionNumberView.get: {e}", exc_info=True)
@@ -2695,6 +2777,19 @@ class SendStageReminderView(APIView):
                 try:
                     self._send_stage_reminder_email(company, stage_num)
                     emails_sent += 1
+                    try:
+                        create_stage_reminder_system_notification(
+                            company,
+                            stage_num,
+                            created_by=request.user,
+                            email_sent=True,
+                        )
+                    except Exception as notif_err:
+                        logger.error(
+                            f"Error creating stage {stage_num} reminder system notification "
+                            f"for company {company.id}: {notif_err}",
+                            exc_info=True,
+                        )
                     logger.info(
                         f"Stage {stage_num} reminder email sent to "
                         f"{company.representative.email} for company {company.id}"
@@ -2800,7 +2895,7 @@ Please complete this stage of your application as soon as possible to ensure you
 
 You can access your dashboard here: {dashboard_link}
 
-If you have any questions, please contact{' your staff contact at ' + staff_email + ' or' if staff_email else ''} us at {default_email}."""
+If you have any questions, please contact{' your account manager at ' + staff_email if staff_email else ' us at ' + default_email}."""
         else:
             plain_message = f"""Przypominamy, że {stage_name} dla firmy {company.name} nie został jeszcze uzupełniony.
 
@@ -2808,7 +2903,7 @@ Prosimy o uzupełnienie tego etapu zgłoszenia jak najszybciej, aby zapewnić Pa
 
 Mogą Państwo uzyskać dostęp do panelu tutaj: {dashboard_link}
 
-W razie pytań prosimy o kontakt{' z przydzielonym opiekunem pod adresem ' + staff_email + ' lub' if staff_email else ''} z nami pod adresem {default_email}."""
+W razie pytań prosimy o kontakt{' z Państwa opiekunem pod adresem ' + staff_email if staff_email else ' z nami pod adresem ' + default_email}."""
         
         # Render HTML template
         try:
@@ -3856,11 +3951,18 @@ class WebsiteCatalogueExportView(APIView):
         from companies.services.catalogue_export_service import CatalogueExportService
         from companies.services.strapi_client import StrapiConfigError
 
-        publish_hall_map = _parse_request_bool(
-            request.data.get("publish_hall_map", True), default=True
-        )
         publish_content = _parse_request_bool(
             request.data.get("publish_content", True), default=True
+        )
+        publish_hall_map = _parse_request_bool(
+            request.data.get("publish_hall_map", publish_content),
+            default=publish_content,
+        )
+        notify_in_system = _parse_request_bool(
+            request.data.get("notify_in_system", False), default=False
+        )
+        send_email = _parse_request_bool(
+            request.data.get("send_email", False), default=False
         )
 
         service = CatalogueExportService()
@@ -3874,6 +3976,51 @@ class WebsiteCatalogueExportView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        notif_stats = {
+            "system_created": 0,
+            "emails_sent": 0,
+            "emails_failed": 0,
+        }
+        if publish_content and (notify_in_system or send_email):
+            exported_ids = [
+                r["company_id"]
+                for r in payload.get("results", [])
+                if r.get("ok") and not r.get("skipped")
+            ]
+            if exported_ids:
+                for company in Company.objects.filter(id__in=exported_ids).select_related(
+                    "representative", "fr_resp"
+                ):
+                    email_sent = False
+                    if send_email:
+                        try:
+                            if send_website_published_email(company):
+                                email_sent = True
+                                notif_stats["emails_sent"] += 1
+                        except Exception:
+                            notif_stats["emails_failed"] += 1
+                            logger.error(
+                                "Error sending website published email for company %s",
+                                company.id,
+                                exc_info=True,
+                            )
+                    if notify_in_system:
+                        try:
+                            create_website_published_system_notification(
+                                company,
+                                created_by=request.user,
+                                email_sent=email_sent,
+                            )
+                            notif_stats["system_created"] += 1
+                        except Exception:
+                            logger.error(
+                                "Error creating website published system notification for company %s",
+                                company.id,
+                                exc_info=True,
+                            )
+
+        payload["notifications"] = notif_stats
         return Response(payload)
 
 
@@ -3988,3 +4135,778 @@ class FAQDetailView(APIView):
             return Response({'detail': 'FAQ entry not found.'}, status=status.HTTP_404_NOT_FOUND)
         item.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CompanyNotificationListCreateView(APIView):
+    """
+    GET:
+      - company: returns popup config, unread_count, and active notifications matching this company
+      - admin: returns popup config and all notifications with recipient/dismissed stats
+    POST:
+      - admin only: creates a new company notification
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        settings_obj = Settings.get_settings()
+        popup_enabled = bool(settings_obj.company_notification_popup_enabled)
+        lock_seconds = int(settings_obj.company_notification_lock_seconds)
+
+        if request.user.type == "company":
+            company = Company.objects.filter(representative=request.user).first()
+            if not company:
+                return Response(
+                    {
+                        "popup_enabled": popup_enabled,
+                        "lock_seconds": lock_seconds,
+                        "unread_count": 0,
+                        "items": [],
+                    },
+                    status=status.HTTP_200_OK,
+                )
+
+            notifications = CompanyNotification.for_company(company)
+            notif_ids = [n.id for n in notifications]
+            states_by_notif = (
+                {
+                    state.notification_id: state
+                    for state in CompanyNotificationState.objects.filter(
+                        company=company,
+                        notification_id__in=notif_ids,
+                    )
+                }
+                if notif_ids
+                else {}
+            )
+            items = [
+                serialize_company_notification_for_company(
+                    n,
+                    states_by_notif.get(n.id),
+                    settings_obj=settings_obj,
+                )
+                for n in notifications
+            ]
+            unread_count = sum(1 for item in items if item["is_new"])
+            return Response(
+                {
+                    "popup_enabled": popup_enabled,
+                    "lock_seconds": lock_seconds,
+                    "unread_count": unread_count,
+                    "items": items,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        if request.user.type == "admin":
+            notifications = (
+                CompanyNotification.objects.filter(is_system=False)
+                .select_related("created_by")
+                .prefetch_related("target_companies")
+            )
+            items = [
+                serialize_company_notification_for_admin(
+                    n,
+                    settings_obj=settings_obj,
+                    can_manage=True,
+                )
+                for n in notifications
+            ]
+            return Response(
+                {
+                    "popup_enabled": popup_enabled,
+                    "lock_seconds": lock_seconds,
+                    "items": items,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        if user_has_staff_role(request.user, "fr", "opiekun"):
+            my_company_ids = set(
+                Company.objects.filter(
+                    Q(fr_resp=request.user) | Q(opiekun=request.user)
+                ).values_list("id", flat=True)
+            )
+            notifications = (
+                CompanyNotification.objects.filter(is_system=False)
+                .select_related("created_by")
+                .prefetch_related("target_companies")
+            )
+            matched = []
+            for n in notifications:
+                scoped_qs = n.get_recipient_companies().filter(id__in=my_company_ids)
+                if scoped_qs.exists():
+                    matched.append((n, scoped_qs))
+            read_map = {
+                sr.notification_id: sr.read_at
+                for sr in CompanyNotificationStaffRead.objects.filter(
+                    user=request.user,
+                    notification_id__in=[n.id for n, _ in matched],
+                )
+            } if matched else {}
+            items = [
+                serialize_company_notification_for_admin(
+                    n,
+                    settings_obj=settings_obj,
+                    scoped_companies=scoped_qs,
+                    staff_read_at=read_map.get(n.id),
+                    can_manage=False,
+                )
+                for n, scoped_qs in matched
+            ]
+            staff_unread_count = sum(1 for item in items if not item["staff_read_at"])
+            return Response(
+                {
+                    "popup_enabled": popup_enabled,
+                    "lock_seconds": lock_seconds,
+                    "staff_unread_count": staff_unread_count,
+                    "items": items,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        return Response(
+            {"detail": "Permission denied."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    def post(self, request):
+        if request.user.type != "admin":
+            return Response(
+                {"detail": "Only administrators can create company notifications."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        serializer = CompanyNotificationCreateSerializer(
+            data=request.data,
+            context={"created_by": request.user},
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        notification = serializer.save()
+        if notification.send_email:
+            email_stats = send_company_notification_emails_for_notification(notification)
+        else:
+            email_stats = {"sent": 0, "skipped": 0, "failed": 0}
+        settings_obj = Settings.get_settings()
+        payload = serialize_company_notification_for_admin(
+            notification,
+            include_recipients=True,
+            settings_obj=settings_obj,
+        )
+        payload["email_stats"] = email_stats
+        return Response(payload, status=status.HTTP_201_CREATED)
+
+
+class CompanyNotificationDetailView(APIView):
+    """Admin-only detail, update (toggle active/future/email/lock), and delete for company notifications."""
+
+    permission_classes = [IsAuthenticated]
+
+    def _check_admin(self, request):
+        if request.user.type != "admin":
+            return Response(
+                {"detail": "Only administrators can manage company notifications."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return None
+
+    def _get_notification(self, pk):
+        return (
+            CompanyNotification.objects.select_related("created_by")
+            .prefetch_related("target_companies")
+            .filter(pk=pk, is_system=False)
+            .first()
+        )
+
+    def get(self, request, pk):
+        notification = self._get_notification(pk)
+        if not notification:
+            return Response({"detail": "Notification not found."}, status=status.HTTP_404_NOT_FOUND)
+        settings_obj = Settings.get_settings()
+
+        if request.user.type == "admin":
+            return Response(
+                serialize_company_notification_for_admin(
+                    notification,
+                    include_recipients=True,
+                    settings_obj=settings_obj,
+                    can_manage=True,
+                ),
+                status=status.HTTP_200_OK,
+            )
+
+        if user_has_staff_role(request.user, "fr", "opiekun"):
+            scoped_qs = notification.get_recipient_companies().filter(
+                Q(fr_resp=request.user) | Q(opiekun=request.user)
+            )
+            if not scoped_qs.exists():
+                return Response(
+                    {"detail": "Permission denied."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            sr = CompanyNotificationStaffRead.objects.filter(
+                notification=notification,
+                user=request.user,
+            ).first()
+            return Response(
+                serialize_company_notification_for_admin(
+                    notification,
+                    include_recipients=True,
+                    settings_obj=settings_obj,
+                    scoped_companies=scoped_qs,
+                    staff_read_at=sr.read_at if sr else None,
+                    can_manage=False,
+                ),
+                status=status.HTTP_200_OK,
+            )
+
+        return Response(
+            {"detail": "Permission denied."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    def patch(self, request, pk):
+        denied = self._check_admin(request)
+        if denied:
+            return denied
+        notification = self._get_notification(pk)
+        if not notification:
+            return Response({"detail": "Notification not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = CompanyNotificationUpdateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        data = serializer.validated_data
+        update_fields = []
+        scope_fields = ("target_mode", "target_statuses", "target_company_ids", "include_future_companies")
+        scope_changed = any(field in data for field in scope_fields)
+        snapshot_to_set = None
+        clear_targets = False
+
+        if scope_changed:
+            old_mode = notification.target_mode
+            old_statuses = set(notification.target_statuses or [])
+            old_include_future = notification.include_future_companies
+            old_recipient_ids = set(
+                notification.get_recipient_companies().values_list("id", flat=True)
+            )
+
+            new_mode = data.get("target_mode", old_mode)
+            new_statuses = (
+                list(dict.fromkeys(data["target_statuses"]))
+                if "target_statuses" in data
+                else list(notification.target_statuses or [])
+            )
+            new_include_future = data.get("include_future_companies", old_include_future)
+
+            if new_mode == CompanyNotification.TARGET_COMPANIES and new_include_future:
+                return Response(
+                    {"include_future_companies": "Cannot enable future companies for manually selected companies."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if new_mode == CompanyNotification.TARGET_STATUSES and not new_statuses:
+                return Response(
+                    {"target_statuses": "Select at least one package status."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if old_include_future and new_include_future:
+                if old_mode == CompanyNotification.TARGET_ALL and new_mode != CompanyNotification.TARGET_ALL:
+                    return Response(
+                        {"target_mode": "Cannot narrow scope from all companies."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if old_mode == CompanyNotification.TARGET_STATUSES and new_mode == CompanyNotification.TARGET_COMPANIES:
+                    return Response(
+                        {"target_mode": "Cannot narrow scope from packages to selected companies."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if old_mode == CompanyNotification.TARGET_STATUSES and new_mode == CompanyNotification.TARGET_STATUSES:
+                    if not old_statuses.issubset(set(new_statuses)):
+                        return Response(
+                            {"target_statuses": "Expanded scope must keep all existing package statuses."},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+
+            if old_mode == CompanyNotification.TARGET_STATUSES and new_mode == CompanyNotification.TARGET_STATUSES:
+                if not old_statuses.issubset(set(new_statuses)):
+                    return Response(
+                        {"target_statuses": "Expanded scope must keep all existing package statuses."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            if new_mode == CompanyNotification.TARGET_ALL and new_include_future:
+                new_ids = set(Company.objects.values_list("id", flat=True))
+                clear_targets = True
+            elif new_mode == CompanyNotification.TARGET_ALL and not new_include_future:
+                if "target_mode" in data or not notification.uses_frozen_recipients():
+                    snapshot_to_set = list(Company.objects.all())
+                    new_ids = {c.id for c in snapshot_to_set}
+                else:
+                    new_ids = old_recipient_ids
+            elif new_mode == CompanyNotification.TARGET_STATUSES and new_include_future:
+                new_ids = set(Company.objects.filter(status__in=new_statuses).values_list("id", flat=True))
+                clear_targets = True
+            elif new_mode == CompanyNotification.TARGET_STATUSES and not new_include_future:
+                if "target_mode" in data or "target_statuses" in data:
+                    candidate_companies = list(
+                        Company.objects.filter(
+                            Q(id__in=old_recipient_ids) | Q(status__in=new_statuses)
+                        ).distinct()
+                    )
+                    snapshot_to_set = candidate_companies
+                    new_ids = {c.id for c in snapshot_to_set}
+                elif old_include_future and not new_include_future:
+                    snapshot_to_set = list(notification.get_recipient_companies())
+                    new_ids = {c.id for c in snapshot_to_set}
+                else:
+                    new_ids = old_recipient_ids
+            else:
+                # TARGET_COMPANIES (always frozen)
+                if "target_company_ids" in data:
+                    requested_ids = list(dict.fromkeys(data["target_company_ids"]))
+                    snapshot_to_set = list(Company.objects.filter(id__in=requested_ids))
+                    found_ids = {c.id for c in snapshot_to_set}
+                    missing_ids = [cid for cid in requested_ids if cid not in found_ids]
+                    if missing_ids:
+                        return Response(
+                            {"target_company_ids": f"Unknown company IDs: {missing_ids}"},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    new_ids = found_ids
+                else:
+                    snapshot_to_set = list(notification.get_recipient_companies())
+                    new_ids = {c.id for c in snapshot_to_set}
+
+            if not old_recipient_ids.issubset(new_ids):
+                return Response(
+                    {"detail": "Expanded scope must include all existing recipients."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if new_mode != old_mode:
+                notification.target_mode = new_mode
+                update_fields.append("target_mode")
+            if new_mode == CompanyNotification.TARGET_STATUSES:
+                if list(notification.target_statuses or []) != new_statuses:
+                    notification.target_statuses = new_statuses
+                    update_fields.append("target_statuses")
+            elif new_mode == CompanyNotification.TARGET_ALL and notification.target_statuses:
+                notification.target_statuses = []
+                update_fields.append("target_statuses")
+
+            if new_include_future != old_include_future:
+                notification.include_future_companies = new_include_future
+                update_fields.append("include_future_companies")
+                if new_include_future and notification.auto_send_order == 0:
+                    max_order = (
+                        CompanyNotification.objects.aggregate(max_val=Max("auto_send_order"))[
+                            "max_val"
+                        ]
+                        or 0
+                    )
+                    notification.auto_send_order = max_order + 1
+                    update_fields.append("auto_send_order")
+
+        if "is_active" in data:
+            notification.is_active = data["is_active"]
+            update_fields.append("is_active")
+
+        if "send_email" in data:
+            notification.send_email = data["send_email"]
+            update_fields.append("send_email")
+
+        if "lock_seconds" in data:
+            notification.lock_seconds = data["lock_seconds"]
+            update_fields.append("lock_seconds")
+
+        with transaction.atomic():
+            if update_fields:
+                update_fields.append("updated_at")
+                notification.save(update_fields=update_fields)
+
+            if clear_targets:
+                notification.target_companies.clear()
+            elif snapshot_to_set is not None:
+                notification.target_companies.set(snapshot_to_set)
+
+        email_stats = None
+        if data.get("send_pending_emails") and notification.is_active:
+            notification = self._get_notification(pk)
+            email_stats = send_company_notification_emails_for_notification(notification)
+
+        notification = self._get_notification(pk)
+        settings_obj = Settings.get_settings()
+        payload = serialize_company_notification_for_admin(
+            notification,
+            include_recipients=True,
+            settings_obj=settings_obj,
+        )
+        if email_stats is not None:
+            payload["email_stats"] = email_stats
+        return Response(payload, status=status.HTTP_200_OK)
+
+    def delete(self, request, pk):
+        denied = self._check_admin(request)
+        if denied:
+            return denied
+        notification = CompanyNotification.objects.filter(pk=pk, is_system=False).first()
+        if not notification:
+            return Response({"detail": "Notification not found."}, status=status.HTTP_404_NOT_FOUND)
+        notification.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CompanyNotificationSendPendingEmailsView(APIView):
+    """Admin-only endpoint to send emails to current recipients who have not received one yet."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if request.user.type != "admin":
+            return Response(
+                {"detail": "Only administrators can send company notification emails."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        notification = (
+            CompanyNotification.objects.select_related("created_by")
+            .prefetch_related("target_companies")
+            .filter(pk=pk, is_system=False)
+            .first()
+        )
+        if not notification:
+            return Response({"detail": "Notification not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not notification.is_active:
+            return Response(
+                {"detail": "Cannot send emails for a hidden notification."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if request.data.get("enable_send_email") and not notification.send_email:
+            notification.send_email = True
+            notification.save(update_fields=["send_email", "updated_at"])
+
+        email_stats = send_company_notification_emails_for_notification(notification)
+        notification = (
+            CompanyNotification.objects.select_related("created_by")
+            .prefetch_related("target_companies")
+            .filter(pk=pk, is_system=False)
+            .first()
+        )
+        settings_obj = Settings.get_settings()
+        payload = serialize_company_notification_for_admin(
+            notification,
+            include_recipients=True,
+            settings_obj=settings_obj,
+        )
+        payload["email_stats"] = email_stats
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class CompanyNotificationAutoOrderView(APIView):
+    """Admin-only reorder endpoint for automatic notifications sent to newly registered companies."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if request.user.type != "admin":
+            return Response(
+                {"detail": "Only administrators can reorder automatic company notifications."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        ordered_ids = request.data.get("ordered_ids")
+        if (
+            not isinstance(ordered_ids, list)
+            or not ordered_ids
+            or not all(type(x) is int and x > 0 for x in ordered_ids)
+        ):
+            return Response(
+                {"ordered_ids": "Provide a non-empty list of positive integer notification IDs."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(ordered_ids) != len(set(ordered_ids)):
+            return Response(
+                {"ordered_ids": "Duplicate IDs are not allowed."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            matching = {
+                n.id: n
+                for n in CompanyNotification.objects.select_for_update().filter(
+                    id__in=ordered_ids,
+                    include_future_companies=True,
+                    is_system=False,
+                )
+            }
+            if len(matching) != len(ordered_ids):
+                missing = [nid for nid in ordered_ids if nid not in matching]
+                return Response(
+                    {"ordered_ids": f"Unknown or non-automatic notification IDs: {missing}"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            for idx, nid in enumerate(ordered_ids, start=1):
+                notif = matching[nid]
+                if notif.auto_send_order != idx:
+                    notif.auto_send_order = idx
+                    notif.save(update_fields=["auto_send_order", "updated_at"])
+
+            remaining = list(
+                CompanyNotification.objects.select_for_update()
+                .filter(include_future_companies=True, is_system=False)
+                .exclude(id__in=ordered_ids)
+                .order_by("auto_send_order", "created_at", "id")
+            )
+            for idx, notif in enumerate(remaining, start=len(ordered_ids) + 1):
+                if notif.auto_send_order != idx:
+                    notif.auto_send_order = idx
+                    notif.save(update_fields=["auto_send_order", "updated_at"])
+
+        settings_obj = Settings.get_settings()
+        items = [
+            serialize_company_notification_for_admin(n, settings_obj=settings_obj)
+            for n in CompanyNotification.objects.filter(
+                include_future_companies=True,
+                is_system=False,
+            )
+            .select_related("created_by")
+            .prefetch_related("target_companies")
+            .order_by("auto_send_order", "created_at", "id")
+        ]
+        return Response({"items": items}, status=status.HTTP_200_OK)
+
+
+def _resolve_company_notification_for_user(user, pk):
+    company = Company.objects.filter(representative=user).first()
+    if not company:
+        return None, None
+    try:
+        notification = CompanyNotification.objects.get(pk=pk, is_active=True)
+    except CompanyNotification.DoesNotExist:
+        return company, None
+    if not notification.applies_to_company(company):
+        return company, None
+    return company, notification
+
+
+class CompanyNotificationCompleteLockView(APIView):
+    """Record that the company waited out the initial display lock for this notification."""
+
+    permission_classes = [IsAuthenticated, IsCompany]
+
+    def post(self, request, pk):
+        company, notification = _resolve_company_notification_for_user(request.user, pk)
+        if not company or not notification:
+            return Response(
+                {"detail": "Notification not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        state, _ = CompanyNotificationState.objects.get_or_create(
+            notification=notification,
+            company=company,
+        )
+        if state.lock_completed_at is None:
+            state.lock_completed_at = timezone.now()
+            state.save(update_fields=["lock_completed_at", "updated_at"])
+
+        return Response(
+            {
+                "id": notification.id,
+                "lock_completed_at": state.lock_completed_at.isoformat(),
+                "dismissed_at": state.dismissed_at.isoformat() if state.dismissed_at else None,
+                "is_new": state.dismissed_at is None,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class CompanyNotificationDismissView(APIView):
+    """Mark a notification as permanently dismissed ('Nie przypominaj') for the company."""
+
+    permission_classes = [IsAuthenticated, IsCompany]
+
+    def post(self, request, pk):
+        company, notification = _resolve_company_notification_for_user(request.user, pk)
+        if not company or not notification:
+            return Response(
+                {"detail": "Notification not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        state, _ = CompanyNotificationState.objects.get_or_create(
+            notification=notification,
+            company=company,
+        )
+        now = timezone.now()
+        updated_fields = []
+        if state.lock_completed_at is None:
+            state.lock_completed_at = now
+            updated_fields.append("lock_completed_at")
+        if state.dismissed_at is None:
+            state.dismissed_at = now
+            updated_fields.append("dismissed_at")
+        if updated_fields:
+            updated_fields.append("updated_at")
+            state.save(update_fields=updated_fields)
+
+        return Response(
+            {
+                "id": notification.id,
+                "lock_completed_at": state.lock_completed_at.isoformat(),
+                "dismissed_at": state.dismissed_at.isoformat(),
+                "is_new": False,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class CompanyNotificationRemindLaterView(APIView):
+    """Record that the company clicked 'Przypomnij później' for this notification."""
+
+    permission_classes = [IsAuthenticated, IsCompany]
+
+    def post(self, request, pk):
+        company, notification = _resolve_company_notification_for_user(request.user, pk)
+        if not company or not notification:
+            return Response(
+                {"detail": "Notification not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        state, _ = CompanyNotificationState.objects.get_or_create(
+            notification=notification,
+            company=company,
+        )
+        now = timezone.now()
+        updated_fields = []
+        if state.lock_completed_at is None:
+            state.lock_completed_at = now
+            updated_fields.append("lock_completed_at")
+        state.remind_later_at = now
+        updated_fields.append("remind_later_at")
+        updated_fields.append("updated_at")
+        state.save(update_fields=updated_fields)
+
+        return Response(
+            {
+                "id": notification.id,
+                "lock_completed_at": state.lock_completed_at.isoformat(),
+                "remind_later_at": state.remind_later_at.isoformat(),
+                "dismissed_at": state.dismissed_at.isoformat() if state.dismissed_at else None,
+                "is_new": state.dismissed_at is None,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class CompanyNotificationActionClickView(APIView):
+    """Record that the company clicked a CTA link button inside a notification."""
+
+    permission_classes = [IsAuthenticated, IsCompany]
+
+    def post(self, request, pk):
+        company, notification = _resolve_company_notification_for_user(request.user, pk)
+        if not company or not notification:
+            return Response(
+                {"detail": "Notification not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        label = str(request.data.get("label") or "").strip()[:80]
+        url = str(request.data.get("url") or "").strip()[:1000]
+        if not label or not url:
+            return Response(
+                {"detail": "label and url are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            state, _ = CompanyNotificationState.objects.select_for_update().get_or_create(
+                notification=notification,
+                company=company,
+            )
+            now_iso = timezone.now().isoformat()
+            actions = list(state.clicked_actions or [])
+            found = False
+            for entry in actions:
+                if isinstance(entry, dict) and entry.get("label") == label and entry.get("url") == url:
+                    entry["clicked_at"] = now_iso
+                    found = True
+                    break
+            if not found:
+                actions.append({"label": label, "url": url, "clicked_at": now_iso})
+            state.clicked_actions = actions
+            state.save(update_fields=["clicked_actions", "updated_at"])
+
+        return Response(
+            {"id": notification.id, "clicked_actions": state.clicked_actions},
+            status=status.HTTP_200_OK,
+        )
+
+
+class CompanyNotificationStaffReadView(APIView):
+    """Mark company notification announcements as read in FR / guardian bell inbox."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if request.user.type != "admin" and not user_has_staff_role(request.user, "fr", "opiekun"):
+            return Response(
+                {"detail": "Permission denied."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        data = request.data if isinstance(request.data, dict) else {}
+        mark_all = bool(data.get("all"))
+        raw_ids = data.get("ids")
+
+        if mark_all:
+            my_company_ids = set(
+                Company.objects.filter(
+                    Q(fr_resp=request.user) | Q(opiekun=request.user)
+                ).values_list("id", flat=True)
+            )
+            target_ids = [
+                n.id
+                for n in CompanyNotification.objects.filter(is_system=False).prefetch_related("target_companies")
+                if request.user.type == "admin"
+                or n.get_recipient_companies().filter(id__in=my_company_ids).exists()
+            ]
+        elif isinstance(raw_ids, list) and all(type(x) is int and x > 0 for x in raw_ids):
+            unique_ids = list(dict.fromkeys(raw_ids))
+            qs = CompanyNotification.objects.filter(
+                id__in=unique_ids,
+                is_system=False,
+            ).prefetch_related("target_companies")
+            if request.user.type == "admin":
+                target_ids = [n.id for n in qs]
+            else:
+                my_company_ids = set(
+                    Company.objects.filter(
+                        Q(fr_resp=request.user) | Q(opiekun=request.user)
+                    ).values_list("id", flat=True)
+                )
+                target_ids = [
+                    n.id
+                    for n in qs
+                    if n.get_recipient_companies().filter(id__in=my_company_ids).exists()
+                ]
+        else:
+            return Response(
+                {"detail": "Provide ids list or all=true."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if target_ids:
+            CompanyNotificationStaffRead.objects.bulk_create(
+                [
+                    CompanyNotificationStaffRead(notification_id=nid, user=request.user)
+                    for nid in target_ids
+                ],
+                ignore_conflicts=True,
+            )
+
+        return Response({"marked": len(target_ids)}, status=status.HTTP_200_OK)

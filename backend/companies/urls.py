@@ -103,4 +103,49 @@ urlpatterns = [
     ),
     path('faq/', views.FAQListCreateView.as_view(), name='faq-list-create'),
     path('faq/<int:pk>/', views.FAQDetailView.as_view(), name='faq-detail'),
+    path(
+        'company-notifications/',
+        views.CompanyNotificationListCreateView.as_view(),
+        name='company-notifications',
+    ),
+    path(
+        'company-notifications/auto-order/',
+        views.CompanyNotificationAutoOrderView.as_view(),
+        name='company-notification-auto-order',
+    ),
+    path(
+        'company-notifications/staff-read/',
+        views.CompanyNotificationStaffReadView.as_view(),
+        name='company-notification-staff-read',
+    ),
+    path(
+        'company-notifications/<int:pk>/',
+        views.CompanyNotificationDetailView.as_view(),
+        name='company-notification-detail',
+    ),
+    path(
+        'company-notifications/<int:pk>/send-pending-emails/',
+        views.CompanyNotificationSendPendingEmailsView.as_view(),
+        name='company-notification-send-pending-emails',
+    ),
+    path(
+        'company-notifications/<int:pk>/complete-lock/',
+        views.CompanyNotificationCompleteLockView.as_view(),
+        name='company-notification-complete-lock',
+    ),
+    path(
+        'company-notifications/<int:pk>/remind-later/',
+        views.CompanyNotificationRemindLaterView.as_view(),
+        name='company-notification-remind-later',
+    ),
+    path(
+        'company-notifications/<int:pk>/action-click/',
+        views.CompanyNotificationActionClickView.as_view(),
+        name='company-notification-action-click',
+    ),
+    path(
+        'company-notifications/<int:pk>/dismiss/',
+        views.CompanyNotificationDismissView.as_view(),
+        name='company-notification-dismiss',
+    ),
 ]

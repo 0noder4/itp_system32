@@ -58,8 +58,11 @@ def get_free_jobwall_count(company: Company, settings_obj: Settings | None = Non
         return int(s.jobwall_free_main)
     if company.status == 'partner':
         return int(s.jobwall_free_partner)
+    if getattr(company, 'early_bird_discount', False):
+        return int(s.jobwall_free_basic_early)
     reg_date = _company_registration_date(company)
-    if s.jobwall_early_deadline and reg_date <= s.jobwall_early_deadline:
+    deadline = s.jobwall_early_deadline or s.early_bird_discount_deadline
+    if deadline and reg_date <= deadline:
         return int(s.jobwall_free_basic_early)
     return int(s.jobwall_free_basic_late)
 
@@ -134,6 +137,33 @@ def _stand_unit_price(size: str, days: int, s: Settings) -> Decimal:
     return _to_decimal(mapping.get(size, ZERO))
 
 
+def _apply_early_bird_discount(
+    base_payload: dict[str, Any],
+    company: Company,
+    s: Settings,
+) -> dict[str, Any]:
+    raw_cost = _to_decimal(base_payload['cost'])
+    has_discount = bool(getattr(company, 'early_bird_discount', False))
+    pct = int(getattr(s, 'early_bird_discount_percent', 0) or 0)
+    if has_discount and pct > 0 and raw_cost > ZERO:
+        discount_amount = (raw_cost * Decimal(pct) / Decimal('100')).quantize(
+            Decimal('0.01'),
+            rounding=ROUND_HALF_UP,
+        )
+        final_cost = _to_decimal(raw_cost - discount_amount)
+        base_payload['cost_before_discount'] = raw_cost
+        base_payload['discount_applied'] = True
+        base_payload['discount_percent'] = pct
+        base_payload['discount_amount'] = discount_amount
+        base_payload['cost'] = final_cost
+    else:
+        base_payload['cost_before_discount'] = raw_cost
+        base_payload['discount_applied'] = False
+        base_payload['discount_percent'] = 0
+        base_payload['discount_amount'] = ZERO
+    return base_payload
+
+
 def calculate_base_package_cost(
     company: Company,
     settings_obj: Settings | None = None,
@@ -145,7 +175,7 @@ def calculate_base_package_cost(
     if company.status == 'main':
         cost = _to_decimal(s.main_partner_package_price)
         primary_size = stands[0].stand_size if stands else 'rozszerzony'
-        return {
+        return _apply_early_bird_discount({
             'status': company.status,
             'package_label_pl': PACKAGE_LABELS_PL['main'],
             'package_label_en': PACKAGE_LABELS_EN['main'],
@@ -157,12 +187,12 @@ def calculate_base_package_cost(
             'planned_from_invitation': False,
             'individual_pricing': False,
             'cost': cost,
-        }
+        }, company, s)
 
     if company.status == 'partner':
         cost = _to_decimal(s.partner_package_price)
         primary_size = stands[0].stand_size if stands else 'rozszerzony'
-        return {
+        return _apply_early_bird_discount({
             'status': company.status,
             'package_label_pl': PACKAGE_LABELS_PL['partner'],
             'package_label_en': PACKAGE_LABELS_EN['partner'],
@@ -174,27 +204,36 @@ def calculate_base_package_cost(
             'planned_from_invitation': False,
             'individual_pricing': False,
             'cost': cost,
-        }
+        }, company, s)
 
     if not stands:
         planned_size = (getattr(company, 'planned_stand_size', '') or '').strip()
         if planned_size in STAND_SIZE_M2:
-            planned_days = 1 if getattr(company, 'planned_days_count', None) == 1 else 2
+            planned_days_mode = (getattr(company, 'planned_days', '') or '').strip()
+            if planned_days_mode in ('day1', 'day2'):
+                planned_days = 1
+                planned_days_list = [planned_days_mode]
+            elif planned_days_mode == 'both':
+                planned_days = 2
+                planned_days_list = ['day1', 'day2']
+            else:
+                planned_days = 1 if getattr(company, 'planned_days_count', None) == 1 else 2
+                planned_days_list = []
             planned_cost = _stand_unit_price(planned_size, planned_days, s)
-            return {
+            return _apply_early_bird_discount({
                 'status': company.status,
                 'package_label_pl': PACKAGE_LABELS_PL.get(company.status, 'Wystawca'),
                 'package_label_en': PACKAGE_LABELS_EN.get(company.status, 'Exhibitor'),
                 'stand_size': planned_size,
                 'stand_size_label': STAND_SIZE_M2[planned_size],
                 'days_count': planned_days,
-                'days': [],
+                'days': planned_days_list,
                 'pending_stand_assignment': False,
                 'planned_from_invitation': True,
                 'individual_pricing': planned_size == '12m2' and planned_cost == ZERO,
                 'cost': planned_cost,
-            }
-        return {
+            }, company, s)
+        return _apply_early_bird_discount({
             'status': company.status,
             'package_label_pl': PACKAGE_LABELS_PL.get(company.status, 'Wystawca'),
             'package_label_en': PACKAGE_LABELS_EN.get(company.status, 'Exhibitor'),
@@ -206,14 +245,14 @@ def calculate_base_package_cost(
             'planned_from_invitation': False,
             'individual_pricing': False,
             'cost': ZERO,
-        }
+        }, company, s)
 
     sizes_seen = {st.stand_size for st in stands}
     if len(sizes_seen) == 1:
         size = stands[0].stand_size
         days_count = min(2, max(1, len(unique_days)))
         cost = _stand_unit_price(size, days_count, s)
-        return {
+        return _apply_early_bird_discount({
             'status': company.status,
             'package_label_pl': PACKAGE_LABELS_PL.get(company.status, 'Wystawca'),
             'package_label_en': PACKAGE_LABELS_EN.get(company.status, 'Exhibitor'),
@@ -225,11 +264,11 @@ def calculate_base_package_cost(
             'planned_from_invitation': False,
             'individual_pricing': size == '12m2' and cost == ZERO,
             'cost': cost,
-        }
+        }, company, s)
 
     total = sum((_stand_unit_price(st.stand_size, 1, s) for st in stands), ZERO)
     primary_size = stands[0].stand_size
-    return {
+    return _apply_early_bird_discount({
         'status': company.status,
         'package_label_pl': PACKAGE_LABELS_PL.get(company.status, 'Wystawca'),
         'package_label_en': PACKAGE_LABELS_EN.get(company.status, 'Exhibitor'),
@@ -241,7 +280,7 @@ def calculate_base_package_cost(
         'planned_from_invitation': False,
         'individual_pricing': False,
         'cost': _to_decimal(total),
-    }
+    }, company, s)
 
 
 def calculate_equipment_breakdown(company: Company) -> dict[str, Any]:
@@ -397,6 +436,10 @@ def serialize_company_cost_summary(
             'pending_stand_assignment': bp['pending_stand_assignment'],
             'planned_from_invitation': bool(bp.get('planned_from_invitation', False)),
             'individual_pricing': bp['individual_pricing'],
+            'cost_before_discount': str(bp.get('cost_before_discount', bp['cost'])),
+            'discount_applied': bool(bp.get('discount_applied', False)),
+            'discount_percent': int(bp.get('discount_percent', 0) or 0),
+            'discount_amount': str(bp.get('discount_amount', ZERO)),
             'cost': str(bp['cost']),
         },
         'equipment': {

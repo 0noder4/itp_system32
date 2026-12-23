@@ -567,3 +567,168 @@ class CatalogueExportServiceTests(TestCase):
         self.assertTrue(row["ok"])
         pub.refresh_from_db()
         self.assertNotIn("99999", pub.strapi_jobs)
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class WebsiteCatalogueExportNotificationsApiTests(APITestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.media_override = override_settings(MEDIA_ROOT=self.tmpdir)
+        self.media_override.enable()
+        User = get_user_model()
+        self.admin = User.objects.create_user(
+            username="admin_web_notif",
+            email="admin_web_notif@example.com",
+            password="Pass1234!",
+            type="admin",
+        )
+        self.fr_staff = User.objects.create_user(
+            username="fr_web_notif",
+            email="fr_web_notif@example.com",
+            password="Pass1234!",
+            type="staff",
+            staff_roles=["fr"],
+        )
+        self.co_user = User.objects.create_user(
+            username="co_web_notif",
+            email="co_web_notif@example.com",
+            password="Pass1234!",
+            type="company",
+            language="pl",
+        )
+        self.company = Company.objects.create(
+            name="Published Co",
+            email="co_web_notif@example.com",
+            representative=self.co_user,
+            fr_resp=self.fr_staff,
+            status=STATUS_PARTENER,
+        )
+        Form.objects.create(company=self.company, stage_4_completed=True)
+        Feedback.objects.create(
+            company=self.company,
+            form="stage_4",
+            status="accepted",
+            comment="OK",
+        )
+        self.description = Description.objects.create(
+            company=self.company,
+            descr="Opis katalogowy",
+        )
+        self.description.logo_file.save("logo.png", ContentFile(PNG_BYTES), save=True)
+        self.fake_client = MagicMock()
+        self.fake_client.find_company_by_internal_name.return_value = None
+        self.fake_client.find_taxonomy_document_id.return_value = None
+        self.fake_client.upload_file.return_value = {"id": 10}
+        self.fake_client.create_company.return_value = {"documentId": "doc-1"}
+        self.fake_client.upsert_hall_map_draft.return_value = {}
+        self.client.force_authenticate(self.fr_staff)
+
+    def tearDown(self):
+        self.media_override.disable()
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def test_hall_map_follows_publish_content_and_notifications(self):
+        from django.core import mail
+        from companies.models import CompanyNotification
+
+        with patch(
+            "companies.services.catalogue_export_service.StrapiClient",
+            return_value=self.fake_client,
+        ):
+            # 1) Draft export: hall map draft, no system notification or email even if flags are True
+            mail.outbox.clear()
+            r_draft = self.client.post(
+                "/api/website-export/catalogue/",
+                {
+                    "company_ids": [self.company.id],
+                    "publish_content": False,
+                    "notify_in_system": True,
+                    "send_email": True,
+                },
+                format="json",
+            )
+            self.assertEqual(r_draft.status_code, status.HTTP_200_OK, r_draft.data)
+            self.assertFalse(r_draft.data["hall_map"]["published"])
+            self.assertEqual(
+                r_draft.data["notifications"],
+                {"system_created": 0, "emails_sent": 0, "emails_failed": 0},
+            )
+            self.assertEqual(CompanyNotification.objects.filter(is_system=True).count(), 0)
+            self.assertEqual(len(mail.outbox), 0)
+
+            # 2) Publish with notify_in_system=True, send_email=False
+            r_pub = self.client.post(
+                "/api/website-export/catalogue/",
+                {
+                    "company_ids": [self.company.id],
+                    "publish_content": True,
+                    "notify_in_system": True,
+                    "send_email": False,
+                },
+                format="json",
+            )
+            self.assertEqual(r_pub.status_code, status.HTTP_200_OK, r_pub.data)
+            self.assertTrue(r_pub.data["hall_map"]["published"])
+            self.assertEqual(
+                r_pub.data["notifications"],
+                {"system_created": 1, "emails_sent": 0, "emails_failed": 0},
+            )
+            notif = CompanyNotification.objects.get(is_system=True)
+            self.assertFalse(notif.show_popup)
+            self.assertEqual(notif.lock_seconds, 0)
+            self.assertEqual(notif.actions[0]["url"], "https://targipracy.org.pl/catalogue")
+            self.assertEqual(len(mail.outbox), 0)
+
+            # Hidden from admin and FR lists
+            self.client.force_authenticate(self.admin)
+            self.assertEqual(len(self.client.get("/api/company-notifications/").data["items"]), 0)
+            self.client.force_authenticate(self.fr_staff)
+            self.assertEqual(len(self.client.get("/api/company-notifications/").data["items"]), 0)
+
+            # 3) Re-exporting unchanged company sends no duplicate notification/email
+            mail.outbox.clear()
+            r_same = self.client.post(
+                "/api/website-export/catalogue/",
+                {
+                    "company_ids": [self.company.id],
+                    "publish_content": True,
+                    "notify_in_system": True,
+                    "send_email": True,
+                },
+                format="json",
+            )
+            self.assertEqual(r_same.status_code, status.HTTP_200_OK, r_same.data)
+            self.assertEqual(
+                r_same.data["notifications"],
+                {"system_created": 0, "emails_sent": 0, "emails_failed": 0},
+            )
+            self.assertEqual(len(mail.outbox), 0)
+
+            # 4) Updating content and exporting with send_email=True sends email + notification
+            self.description.descr = "Opis v2"
+            self.description.save()
+            mail.outbox.clear()
+            r_email = self.client.post(
+                "/api/website-export/catalogue/",
+                {
+                    "company_ids": [self.company.id],
+                    "publish_content": True,
+                    "notify_in_system": True,
+                    "send_email": True,
+                },
+                format="json",
+            )
+            self.assertEqual(r_email.status_code, status.HTTP_200_OK, r_email.data)
+            self.assertEqual(
+                r_email.data["notifications"],
+                {"system_created": 1, "emails_sent": 1, "emails_failed": 0},
+            )
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertEqual(
+                mail.outbox[0].subject,
+                "Wizytówka firmy opublikowana na stronie - ITP System",
+            )
+            self.assertIn(
+                "https://targipracy.org.pl/catalogue",
+                mail.outbox[0].alternatives[0][0],
+            )

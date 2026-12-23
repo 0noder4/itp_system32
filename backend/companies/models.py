@@ -56,6 +56,12 @@ PLANNED_DAYS_CHOICES = [
     (2, '2 dni'),
 ]
 
+PLANNED_DAYS_MODE_CHOICES = [
+    ('day1', 'Pierwszy dzień'),
+    ('day2', 'Drugi dzień'),
+    ('both', 'Oba dni'),
+]
+
 STATE_OPT = [
     ('pending', 'oczekiwanie na akceptację'),
     ('accepted', 'zaakceptowano'),
@@ -248,6 +254,17 @@ class Company(models.Model):
         blank=True,
         verbose_name="planowana liczba dni",
     )
+    planned_days = models.CharField(
+        max_length=10,
+        choices=PLANNED_DAYS_MODE_CHOICES,
+        blank=True,
+        default="",
+        verbose_name="planowane dni",
+    )
+    early_bird_discount = models.BooleanField(
+        default=False,
+        verbose_name="rabat za wczesne zgłoszenie",
+    )
     extra_cost = models.DecimalField(
         max_digits=10,
         decimal_places=2,
@@ -326,6 +343,17 @@ class CompanyInvitation(models.Model):
         null=True,
         blank=True,
         verbose_name="planowana liczba dni",
+    )
+    planned_days = models.CharField(
+        max_length=10,
+        choices=PLANNED_DAYS_MODE_CHOICES,
+        blank=True,
+        default="",
+        verbose_name="planowane dni",
+    )
+    early_bird_discount = models.BooleanField(
+        default=False,
+        verbose_name="rabat za wczesne zgłoszenie",
     )
     
     created_by = models.ForeignKey(
@@ -790,6 +818,17 @@ class Settings(models.Model):
         max_digits=10, decimal_places=2, default=28120.00,
         verbose_name="Pakiet Partner Główny (2 dni, 8 m²)",
     )
+    early_bird_discount_percent = models.PositiveSmallIntegerField(
+        default=10,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        verbose_name="Rabat za wczesne zgłoszenie (%)",
+        help_text="Procent rabatu na pakiet podstawowy (stoisko lub pakiet partnerski, bez dodatkowego wyposażenia i opcji).",
+    )
+    early_bird_discount_deadline = models.DateField(
+        default=_default_jobwall_early_deadline,
+        verbose_name="Termin rabatu za wczesne zgłoszenie",
+        help_text="Włącznie z tym dniem rabat przy tworzeniu zaproszenia jest domyślnie zaznaczony (FR może go zawsze zmienić ręcznie).",
+    )
 
     # --- JobWall quotas & packs, netto ---
     jobwall_free_basic_early = models.PositiveIntegerField(
@@ -952,6 +991,17 @@ class Settings(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(99)],
         verbose_name="Numer edycji",
         help_text="Wyświetlany w nazwie systemu i tytule karty przeglądarki.",
+    )
+    company_notification_popup_enabled = models.BooleanField(
+        default=True,
+        verbose_name="Okno powiadomień po zalogowaniu firmy",
+        help_text="Gdy wyłączone, nowe powiadomienia nie otwierają się automatycznie po zalogowaniu (dzwonek nadal działa).",
+    )
+    company_notification_lock_seconds = models.PositiveSmallIntegerField(
+        default=10,
+        validators=[MinValueValidator(0), MaxValueValidator(60)],
+        verbose_name="Czas blokady nowego powiadomienia (sekundy)",
+        help_text="Domyślny czas w sekundach (0-60 s), przez który firma nie może zamknąć powiadomienia przy pierwszym wyświetleniu (0 wyłącza blokadę).",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -1154,4 +1204,309 @@ class FAQItem(models.Model):
     def __str__(self):
         return f"[{self.category}] {self.question_pl[:60]}"
 
+
+class CompanyNotification(models.Model):
+    """Announcements and action prompts displayed to exhibitor companies after login and in their bell inbox."""
+
+    TARGET_ALL = "all"
+    TARGET_STATUSES = "statuses"
+    TARGET_COMPANIES = "companies"
+    TARGET_CHOICES = [
+        (TARGET_ALL, "Wszystkie firmy (również nowo zarejestrowane)"),
+        (TARGET_STATUSES, "Wybrane pakiety"),
+        (TARGET_COMPANIES, "Wybrane firmy"),
+    ]
+
+    title = models.CharField(max_length=200, verbose_name="tytuł powiadomienia")
+    heading = models.CharField(
+        max_length=300,
+        blank=True,
+        default="",
+        verbose_name="nagłówek treści",
+    )
+    body = models.TextField(verbose_name="treść")
+    actions = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="przyciski z linkami",
+        help_text='Lista obiektów: [{"label": "Zapisz się", "url": "https://..."}]. Wartość "#" oznacza tymczasowy link do uzupełnienia.',
+    )
+
+    title_en = models.CharField(
+        max_length=200,
+        blank=True,
+        default="",
+        verbose_name="tytuł powiadomienia (EN, opcjonalnie)",
+    )
+    heading_en = models.CharField(
+        max_length=300,
+        blank=True,
+        default="",
+        verbose_name="nagłówek treści (EN, opcjonalnie)",
+    )
+    body_en = models.TextField(
+        blank=True,
+        default="",
+        verbose_name="treść (EN, opcjonalnie)",
+    )
+    actions_en = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="przyciski z linkami (EN, opcjonalnie)",
+        help_text='Opcjonalna lista obiektów EN: [{"label": "Sign up", "url": "https://..."}]. Gdy pusta, używane są przyciski główne.',
+    )
+
+    target_mode = models.CharField(
+        max_length=20,
+        choices=TARGET_CHOICES,
+        default=TARGET_ALL,
+        verbose_name="odbiorcy",
+    )
+    target_statuses = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="docelowe pakiety",
+        help_text='Lista kodów pakietów dla trybu "Wybrane pakiety", np. ["main", "partner"].',
+    )
+    target_companies = models.ManyToManyField(
+        Company,
+        blank=True,
+        related_name="targeted_notifications",
+        verbose_name="wybrane firmy",
+    )
+    include_future_companies = models.BooleanField(
+        default=True,
+        verbose_name="uwzględnij nowe firmy",
+        help_text="Gdy zaznaczone (dla trybów Wszystkie firmy lub Wybrane pakiety), nowo zarejestrowane firmy automatycznie otrzymają to powiadomienie.",
+    )
+    lock_seconds = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(60)],
+        verbose_name="czas blokady (sekundy)",
+        help_text="Indywidualny czas blokady pierwszego wyświetlenia (0-60 s). Puste oznacza wartość domyślną z Settings.",
+    )
+    send_email = models.BooleanField(
+        default=False,
+        verbose_name="wyślij również e-mail",
+        help_text="Wysyła e-mail z treścią powiadomienia do odbiorców (oraz automatycznie po rejestracji nowych firm, jeśli włączono uwzględnianie nowych firm).",
+    )
+    auto_send_order = models.PositiveIntegerField(
+        default=0,
+        verbose_name="kolejność automatycznego wysyłania",
+        help_text="Kolejność przetwarzania powiadomień automatycznych dla nowo zarejestrowanych firm (mniejsza liczba = wcześniej).",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name="aktywne",
+        help_text="Odznaczenie ukrywa powiadomienie przed firmami bez usuwania z bazy.",
+    )
+    show_popup = models.BooleanField(
+        default=True,
+        verbose_name="pokaż okno po zalogowaniu",
+        help_text="Gdy odznaczone, powiadomienie pojawia się tylko w dzwonku bez wyskakiwania na ekran po zalogowaniu.",
+    )
+    is_system = models.BooleanField(
+        default=False,
+        verbose_name="powiadomienie systemowe",
+        help_text="Automatyczne powiadomienie wygenerowane przez system (ukryte na liście ręcznych ogłoszeń admina i w dzwonku FR).",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_company_notifications",
+        verbose_name="utworzone przez",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="utworzono")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="zmodyfikowano")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "powiadomienie dla firm"
+        verbose_name_plural = "powiadomienia dla firm"
+
+    def __str__(self):
+        return self.title
+
+    @staticmethod
+    def _validate_actions_field(field_name: str, raw_actions) -> None:
+        if raw_actions in (None, []):
+            return
+        if not isinstance(raw_actions, list):
+            raise ValidationError({field_name: "Lista przycisków musi być tablicą obiektów."})
+        if len(raw_actions) > 5:
+            raise ValidationError({field_name: "Dozwolonych jest maksymalnie 5 przycisków."})
+        for index, entry in enumerate(raw_actions):
+            if not isinstance(entry, dict):
+                raise ValidationError({field_name: f"Przycisk #{index + 1} musi być obiektem."})
+            label = str(entry.get("label") or "").strip()
+            url = str(entry.get("url") or "").strip()
+            if not label:
+                raise ValidationError({field_name: f"Przycisk #{index + 1} wymaga etykiety."})
+            if len(label) > 80:
+                raise ValidationError({field_name: f"Etykieta przycisku #{index + 1} przekracza 80 znaków."})
+            if not url:
+                raise ValidationError({field_name: f"Przycisk #{index + 1} wymaga adresu URL."})
+            if len(url) > 1000:
+                raise ValidationError({field_name: f"URL przycisku #{index + 1} przekracza 1000 znaków."})
+            lowered = url.lower()
+            is_safe = (
+                url == "#"
+                or (url.startswith("/") and not url.startswith("//"))
+                or lowered.startswith("https://")
+                or lowered.startswith("http://")
+            )
+            if not is_safe:
+                raise ValidationError(
+                    {field_name: f"URL przycisku #{index + 1} musi zaczynać się od https://, http://, / lub być #."}
+                )
+
+    def clean(self):
+        super().clean()
+        self._validate_actions_field("actions", self.actions)
+        self._validate_actions_field("actions_en", self.actions_en)
+
+    def effective_lock_seconds(self, settings_obj=None) -> int:
+        raw = (
+            self.lock_seconds
+            if self.lock_seconds is not None
+            else (settings_obj or Settings.get_settings()).company_notification_lock_seconds
+        )
+        return max(0, min(60, int(raw or 0)))
+
+    def uses_frozen_recipients(self) -> bool:
+        return self.target_mode == self.TARGET_COMPANIES or (
+            self.target_mode in (self.TARGET_ALL, self.TARGET_STATUSES)
+            and not self.include_future_companies
+        )
+
+    def applies_to_company(self, company: Company) -> bool:
+        if not self.is_active or company is None:
+            return False
+        if self.uses_frozen_recipients():
+            return self.target_companies.filter(pk=company.pk).exists()
+        if self.target_mode == self.TARGET_ALL:
+            return True
+        if self.target_mode == self.TARGET_STATUSES:
+            return company.status in (self.target_statuses or [])
+        return False
+
+    def get_recipient_companies(self):
+        if self.uses_frozen_recipients():
+            return self.target_companies.all().order_by("name")
+        if self.target_mode == self.TARGET_ALL:
+            return Company.objects.all().order_by("name")
+        if self.target_mode == self.TARGET_STATUSES:
+            return Company.objects.filter(status__in=(self.target_statuses or [])).order_by("name")
+        return Company.objects.none()
+
+    @classmethod
+    def for_company(cls, company: Company) -> list["CompanyNotification"]:
+        if company is None:
+            return []
+        candidates = (
+            cls.objects.filter(is_active=True)
+            .filter(
+                models.Q(target_mode=cls.TARGET_ALL, include_future_companies=True)
+                | models.Q(target_mode=cls.TARGET_STATUSES, include_future_companies=True)
+                | models.Q(target_companies=company)
+            )
+            .distinct()
+            .order_by("-created_at", "-id")
+        )
+        return [
+            notif
+            for notif in candidates
+            if not (notif.target_mode == cls.TARGET_STATUSES and notif.include_future_companies)
+            or company.status in (notif.target_statuses or [])
+        ]
+
+
+class CompanyNotificationState(models.Model):
+    """Per-company lock completion and permanent dismissal state for CompanyNotification."""
+
+    notification = models.ForeignKey(
+        CompanyNotification,
+        on_delete=models.CASCADE,
+        related_name="company_states",
+        verbose_name="powiadomienie",
+    )
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name="notification_states",
+        verbose_name="firma",
+    )
+    lock_completed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="ukończono blokadę czasową",
+    )
+    dismissed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="oznaczono jako Nie przypominaj",
+    )
+    remind_later_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="kliknięto Przypomnij później",
+    )
+    clicked_actions = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="kliknięte przyciski z linkami",
+    )
+    email_sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="wysłano e-mail",
+    )
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="zmodyfikowano")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["notification", "company"],
+                name="uniq_company_notification_state",
+            ),
+        ]
+        verbose_name = "stan powiadomienia firmy"
+        verbose_name_plural = "stany powiadomień firm"
+
+    def __str__(self):
+        return f"{self.company_id}:{self.notification_id}"
+
+
+class CompanyNotificationStaffRead(models.Model):
+    """Tracks when an FR or guardian staff member opened a company notification report."""
+
+    notification = models.ForeignKey(
+        CompanyNotification,
+        on_delete=models.CASCADE,
+        related_name="staff_reads",
+        verbose_name="powiadomienie",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="company_notification_reads",
+        verbose_name="pracownik",
+    )
+    read_at = models.DateTimeField(auto_now_add=True, verbose_name="przeczytano")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["notification", "user"],
+                name="uniq_company_notif_staff_read",
+            ),
+        ]
+        verbose_name = "odczyt powiadomienia firmy przez staff"
+        verbose_name_plural = "odczyty powiadomień firm przez staff"
+
+    def __str__(self):
+        return f"staff:{self.user_id}:{self.notification_id}"
 
