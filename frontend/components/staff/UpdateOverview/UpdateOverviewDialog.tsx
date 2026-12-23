@@ -16,12 +16,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+export const UPDATE_OVERVIEW_SYNC_EVENT = "staff-update-overview-changed";
+
 const EXPIRY_DAYS = 30;
 
 function storageKeys(releaseDate: string) {
   return {
     shown: `staff-update-overview-shown:${releaseDate}`,
     dismissed: `staff-update-overview-dismissed:${releaseDate}`,
+    bellRead: `staff-update-overview-bell-read:${releaseDate}`,
   };
 }
 
@@ -46,21 +49,58 @@ export function shouldOpenUpdateOverview(): boolean {
   if (!isUpdateOverviewActive()) return false;
 
   const keys = storageKeys(latestUpdateOverview.releaseDate);
-  if (localStorage.getItem(keys.dismissed) === "true") return false;
-  if (sessionStorage.getItem(keys.shown) === "true") return false;
+  try {
+    if (localStorage.getItem(keys.dismissed) === "true") return false;
+    if (sessionStorage.getItem(keys.shown) === "true") return false;
+  } catch {
+    return false;
+  }
   return true;
+}
+
+export function isUpdateOverviewBellUnread(): boolean {
+  if (typeof window === "undefined") return false;
+  if (!latestUpdateOverview || !isUpdateOverviewActive()) return false;
+  const keys = storageKeys(latestUpdateOverview.releaseDate);
+  try {
+    if (localStorage.getItem(keys.dismissed) === "true") return false;
+    if (localStorage.getItem(keys.bellRead) === "1") return false;
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+export function markUpdateOverviewBellRead(): void {
+  if (typeof window === "undefined" || !latestUpdateOverview) return;
+  const keys = storageKeys(latestUpdateOverview.releaseDate);
+  try {
+    localStorage.setItem(keys.bellRead, "1");
+  } catch {
+    /* ignore storage errors */
+  }
+  window.dispatchEvent(new Event(UPDATE_OVERVIEW_SYNC_EVENT));
 }
 
 export function markUpdateOverviewShown(): void {
   if (typeof window === "undefined") return;
   const keys = storageKeys(latestUpdateOverview.releaseDate);
-  sessionStorage.setItem(keys.shown, "true");
+  try {
+    sessionStorage.setItem(keys.shown, "true");
+  } catch {
+    /* ignore storage errors */
+  }
 }
 
 function dismissUpdateOverviewPermanently(): void {
   if (typeof window === "undefined") return;
   const keys = storageKeys(latestUpdateOverview.releaseDate);
-  localStorage.setItem(keys.dismissed, "true");
+  try {
+    localStorage.setItem(keys.dismissed, "true");
+  } catch {
+    /* ignore storage errors */
+  }
+  markUpdateOverviewBellRead();
 }
 
 function formatReleaseDate(iso: string): string {
@@ -87,6 +127,7 @@ export function UpdateOverviewDialog({
     if (open) {
       setDontShowAgain(false);
       setSelectedIndex(0);
+      markUpdateOverviewBellRead();
     }
   }, [open]);
 

@@ -2,6 +2,7 @@
 
 import { RouteGuard } from "@/components/auth/RouteGuard";
 import { Header } from "@/components/layout/Header";
+import { CompanyNotificationsProvider } from "@/components/exhibitor/CompanyNotificationsContext";
 import { useTranslation } from "@/lib/i18n";
 import { useFormStatus } from "@/hooks/use-form-status";
 import useSWR from "swr";
@@ -52,10 +53,12 @@ export default function PartnerLayout({
 
   return (
     <RouteGuard allowedUserTypes={["company"]}>
-      <div className="flex h-screen flex-col overflow-hidden">
-        <Header navigationItems={navItems} />
-        <main className="flex-1 overflow-auto">{children}</main>
-      </div>
+      <CompanyNotificationsProvider>
+        <div className="flex h-screen flex-col overflow-hidden">
+          <Header navigationItems={navItems} />
+          <main className="flex-1 overflow-auto">{children}</main>
+        </div>
+      </CompanyNotificationsProvider>
     </RouteGuard>
   );
 }

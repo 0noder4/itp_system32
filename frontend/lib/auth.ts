@@ -1,6 +1,7 @@
 // Token storage utilities for JWT authentication
 
 import { setLanguageFromProfile, type Locale } from "./i18n";
+import { clearSnoozedNotificationsInSession } from "./companyNotificationsSession";
 
 const ACCESS_TOKEN_KEY = "access_token";
 const REFRESH_TOKEN_KEY = "refresh_token";
@@ -175,6 +176,7 @@ export const storeTokens = (tokens: TokenResponse, notifyChange: boolean = false
   // Only dispatch event if user type changed or explicitly requested (e.g., on login)
   // Don't dispatch on token refresh (normal operation)
   if (notifyChange || (oldUserType !== newUserType && newUserType !== null)) {
+    clearSnoozedNotificationsInSession();
     window.dispatchEvent(new Event("tokens-changed"));
   }
 
@@ -208,6 +210,7 @@ export const clearTokens = (): void => {
 
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
+  clearSnoozedNotificationsInSession();
 };
 
 /**

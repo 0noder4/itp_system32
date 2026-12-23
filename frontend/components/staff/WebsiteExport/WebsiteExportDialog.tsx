@@ -93,8 +93,8 @@ export function WebsiteExportDialog({
   const [showHelp, setShowHelp] = React.useState(false);
   const [isExporting, setIsExporting] = React.useState(false);
   const [isRemoving, setIsRemoving] = React.useState(false);
-  const [publishHallMap, setPublishHallMap] = React.useState(true);
-  const [publishContent, setPublishContent] = React.useState(true);
+  const [notifyInSystem, setNotifyInSystem] = React.useState(true);
+  const [sendEmail, setSendEmail] = React.useState(false);
   const [progress, setProgress] = React.useState({ done: 0, total: 0 });
 
   const idsKey = companyIds.join(",");
@@ -114,8 +114,8 @@ export function WebsiteExportDialog({
       setShowHelp(false);
       setIsExporting(false);
       setIsRemoving(false);
-      setPublishHallMap(true);
-      setPublishContent(true);
+      setNotifyInSystem(true);
+      setSendEmail(false);
       setSelectedId(null);
       setProgress({ done: 0, total: 0 });
       return;
@@ -145,8 +145,6 @@ export function WebsiteExportDialog({
     removableCompanies.length > 0 &&
     removableCompanies.every((c) => !c.content_published);
   const busy = isExporting || isRemoving;
-  const isDraftOnly = !publishContent && !publishHallMap;
-  const isContentDraft = !publishContent;
 
   const statusLabel = (row: PreviewCompany) => {
     if (row.status === "ready") return t("websiteExport.status.ready");
@@ -174,7 +172,7 @@ export function WebsiteExportDialog({
   };
 
   const runExport = async () => {
-    if (!exportableIds.length) return;
+    if (busy || !exportableIds.length) return;
     setIsExporting(true);
     const batches: number[][] = [];
     for (let i = 0; i < exportableIds.length; i += BATCH_SIZE) {
@@ -184,14 +182,17 @@ export function WebsiteExportDialog({
     let okCount = 0;
     let failCount = 0;
     let skippedCount = 0;
+    let emailsFailed = 0;
     try {
       for (const batch of batches) {
         const response = await apiClient.post(
           "/api/website-export/catalogue/",
           {
             company_ids: batch,
-            publish_hall_map: publishHallMap,
-            publish_content: publishContent,
+            publish_hall_map: true,
+            publish_content: true,
+            notify_in_system: notifyInSystem,
+            send_email: sendEmail,
           }
         );
         const rows: ExportResultRow[] = response.data?.results ?? [];
@@ -200,6 +201,7 @@ export function WebsiteExportDialog({
           else if (row.ok) okCount += 1;
           else failCount += 1;
         }
+        emailsFailed += Number(response.data?.notifications?.emails_failed ?? 0);
         if (response.data?.hall_map && !response.data.hall_map.ok) {
           toast.warning(t("websiteExport.hallMapWarning"));
         }
@@ -209,23 +211,13 @@ export function WebsiteExportDialog({
         }));
       }
       if (okCount > 0) {
-        if (!publishContent) {
-          toast.info(t("websiteExport.draftSaved"), {
-            description: t("websiteExport.draftSavedDescription", {
-              ok: okCount,
-              failed: failCount,
-              skipped: skippedCount,
-            }),
-          });
-        } else {
-          toast.success(t("websiteExport.success"), {
-            description: t("websiteExport.successDescription", {
-              ok: okCount,
-              failed: failCount,
-              skipped: skippedCount,
-            }),
-          });
-        }
+        toast.success(t("websiteExport.success"), {
+          description: t("websiteExport.successDescription", {
+            ok: okCount,
+            failed: failCount,
+            skipped: skippedCount,
+          }),
+        });
       } else if (failCount > 0) {
         toast.error(t("websiteExport.error"), {
           description: t("websiteExport.errorDescription"),
@@ -237,11 +229,20 @@ export function WebsiteExportDialog({
           }),
         });
       }
+      if (emailsFailed > 0) {
+        toast.warning(
+          t("websiteExport.emailFailedWarning", { count: emailsFailed })
+        );
+      }
       setShowConfirm(false);
       onOpenChange(false);
       onSuccess?.();
       mutate();
     } catch (error: unknown) {
+      if (okCount > 0) {
+        onSuccess?.();
+        mutate();
+      }
       const err = error as { response?: { status?: number } };
       toast.error(t("websiteExport.error"), {
         description:
@@ -255,7 +256,7 @@ export function WebsiteExportDialog({
   };
 
   const runRemove = async () => {
-    if (!removableIds.length) return;
+    if (busy || !removableIds.length) return;
     setIsRemoving(true);
     const batches: number[][] = [];
     for (let i = 0; i < removableIds.length; i += BATCH_SIZE) {
@@ -518,63 +519,60 @@ export function WebsiteExportDialog({
       >
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle>
-              {isDraftOnly
-                ? t("websiteExport.confirmDraftTitle")
-                : t("websiteExport.confirmTitle")}
-            </DialogTitle>
+            <DialogTitle>{t("websiteExport.confirmTitle")}</DialogTitle>
             <DialogDescription>
-              {isDraftOnly
-                ? t("websiteExport.confirmDraftDescription", {
-                    count: exportableIds.length,
-                  })
-                : t("websiteExport.confirmDescription", {
-                    count: exportableIds.length,
-                  })}
+              {t("websiteExport.confirmDescription", {
+                count: exportableIds.length,
+              })}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <label className="flex items-start gap-2 text-sm cursor-pointer">
+            <label
+              className={`flex items-start gap-2 text-sm ${
+                isExporting
+                  ? "opacity-60 cursor-not-allowed"
+                  : "cursor-pointer"
+              }`}
+            >
               <input
                 type="checkbox"
-                checked={publishContent}
+                checked={notifyInSystem}
                 disabled={isExporting}
-                onChange={(e) => setPublishContent(e.target.checked)}
+                onChange={(e) => setNotifyInSystem(e.target.checked)}
                 className="mt-0.5 h-4 w-4 accent-[#DB5ABA]"
               />
               <span>
                 <span className="font-medium">
-                  {t("websiteExport.publishContentLabel")}
+                  {t("websiteExport.notifyInSystemLabel")}
                 </span>
                 <span className="block text-muted-foreground">
-                  {t("websiteExport.publishContentHint")}
+                  {t("websiteExport.notifyInSystemHint")}
                 </span>
               </span>
             </label>
-            <label className="flex items-start gap-2 text-sm cursor-pointer">
+            <label
+              className={`flex items-start gap-2 text-sm ${
+                isExporting
+                  ? "opacity-60 cursor-not-allowed"
+                  : "cursor-pointer"
+              }`}
+            >
               <input
                 type="checkbox"
-                checked={publishHallMap}
+                checked={sendEmail}
                 disabled={isExporting}
-                onChange={(e) => setPublishHallMap(e.target.checked)}
+                onChange={(e) => setSendEmail(e.target.checked)}
                 className="mt-0.5 h-4 w-4 accent-[#DB5ABA]"
               />
               <span>
                 <span className="font-medium">
-                  {t("websiteExport.publishHallMapLabel")}
+                  {t("websiteExport.sendEmailLabel")}
                 </span>
                 <span className="block text-muted-foreground">
-                  {t("websiteExport.publishHallMapHint")}
+                  {t("websiteExport.sendEmailHint")}
                 </span>
               </span>
             </label>
-            {(isDraftOnly || isContentDraft) && (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
-                {isDraftOnly
-                  ? t("websiteExport.draftOnlyWarning")
-                  : t("websiteExport.contentDraftWarning")}
-              </div>
-            )}
           </div>
           {isExporting ? (
             <p className="text-sm text-muted-foreground">
@@ -601,9 +599,7 @@ export function WebsiteExportDialog({
               }}
               onClick={runExport}
             >
-              {isContentDraft
-                ? t("websiteExport.confirmSaveDraft")
-                : t("websiteExport.confirmSend")}
+              {t("websiteExport.confirmSend")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -11,6 +11,7 @@ import { LanguageSelector } from "@/components/layout/LanguageSelector/LanguageS
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { HeaderUserCard } from "@/components/layout/HeaderUserCard";
 import { StaffNotificationsBell } from "@/components/layout/StaffNotificationsBell";
+import { CompanyNotificationsBell } from "@/components/layout/CompanyNotificationsBell";
 import { ACCENT_COLOR, STAFF_ACCENT_COLOR } from "@/lib/colors";
 
 export interface NavigationItem {
@@ -111,9 +112,12 @@ export function Header({ navigationItems }: HeaderProps) {
             </nav>
           )}
 
-          {/* Right side: notifications (staff), Theme, Language, User */}
+          {/* Right side: notifications (staff or company), Theme, Language, User */}
           <div className="flex items-center gap-3">
             {isStaff && <StaffNotificationsBell accentColor={accentColor} />}
+            {userInfo.type === "company" && (
+              <CompanyNotificationsBell accentColor={accentColor} />
+            )}
             <ThemeToggle accentColor={accentColor} />
             <LanguageSelector accentColor={accentColor} />
 

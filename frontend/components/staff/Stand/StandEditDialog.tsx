@@ -50,6 +50,8 @@ export function StandEditDialog({
 }: StandEditDialogProps) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = React.useState(false);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [sendNotification, setSendNotification] = React.useState(false);
   const [isSaving, setIsSaving] = React.useState(false);
   const [activeDay, setActiveDay] = React.useState<"day1" | "day2">("day1");
   const [syncDays, setSyncDays] = React.useState(true);
@@ -80,6 +82,8 @@ export function StandEditDialog({
       });
       setActiveDay("day1");
       setSyncDays(d1Num === d2Num);
+      setConfirmOpen(false);
+      setSendNotification(false);
     }
   }, [isOpen, day1Stand, day2Stand]);
 
@@ -160,34 +164,51 @@ export function StandEditDialog({
     });
   };
 
+  const normalizeStand = (
+    stand: { stand_number: string; stand_size: string } | null
+  ) =>
+    stand && stand.stand_number.trim() && stand.stand_size
+      ? {
+          stand_number: stand.stand_number.trim(),
+          stand_size: stand.stand_size,
+        }
+      : null;
+
+  const hasStandChanges = useMemo(() => {
+    const initial1 = normalizeStand(day1Stand);
+    const initial2 = normalizeStand(day2Stand);
+    const next1 = normalizeStand(formData.day1);
+    const next2 = normalizeStand(formData.day2);
+    return (
+      (initial1?.stand_number ?? "") !== (next1?.stand_number ?? "") ||
+      (initial1?.stand_size ?? "") !== (next1?.stand_size ?? "") ||
+      (initial2?.stand_number ?? "") !== (next2?.stand_number ?? "") ||
+      (initial2?.stand_size ?? "") !== (next2?.stand_size ?? "")
+    );
+  }, [day1Stand, day2Stand, formData.day1, formData.day2]);
+
   const handleSave = async () => {
     setIsSaving(true);
     try {
+      const effectiveSendNotification = hasStandChanges && sendNotification;
       const payload: {
         day1_stand?: { stand_number: string; stand_size: string } | null;
         day2_stand?: { stand_number: string; stand_size: string } | null;
-      } = {};
+        send_notification: boolean;
+      } = {
+        send_notification: effectiveSendNotification,
+      };
 
-      if (formData.day1.stand_number.trim() && formData.day1.stand_size) {
-        payload.day1_stand = {
-          stand_number: formData.day1.stand_number.trim(),
-          stand_size: formData.day1.stand_size,
-        };
-      } else {
-        payload.day1_stand = null;
-      }
-
-      if (formData.day2.stand_number.trim() && formData.day2.stand_size) {
-        payload.day2_stand = {
-          stand_number: formData.day2.stand_number.trim(),
-          stand_size: formData.day2.stand_size,
-        };
-      } else {
-        payload.day2_stand = null;
-      }
+      payload.day1_stand = normalizeStand(formData.day1);
+      payload.day2_stand = normalizeStand(formData.day2);
 
       await apiClient.patch(`/api/company/${companyId}/`, payload);
-      toast.success(t("common.success"));
+      toast.success(t("common.success"), {
+        description: effectiveSendNotification
+          ? t("companies.stand.savedWithNotification")
+          : t("companies.stand.savedWithoutNotification"),
+      });
+      setConfirmOpen(false);
       setIsOpen(false);
       onSuccess?.();
     } catch (error: unknown) {
@@ -198,10 +219,20 @@ export function StandEditDialog({
         err.response?.data?.detail ||
         err.response?.data?.message ||
         t("common.error");
+      setConfirmOpen(false);
       toast.error(String(errorMessage));
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleMainOpenChange = (next: boolean) => {
+    if (isSaving) return;
+    if (!next) {
+      setConfirmOpen(false);
+      setSendNotification(false);
+    }
+    setIsOpen(next);
   };
 
   const summary = (day: "day1" | "day2") => {
@@ -211,7 +242,8 @@ export function StandEditDialog({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+    <>
+      <Dialog open={isOpen} onOpenChange={handleMainOpenChange}>
       <DialogTrigger asChild>
         <Button variant="ghost" size="icon-sm">
           <Edit className="h-4 w-4" />
@@ -295,11 +327,18 @@ export function StandEditDialog({
         </div>
 
         <DialogFooter className="shrink-0 border-t px-6 py-4">
-          <Button variant="outline" onClick={() => setIsOpen(false)}>
+          <Button
+            variant="outline"
+            onClick={() => handleMainOpenChange(false)}
+            disabled={isSaving}
+          >
             {t("companies.stand.cancel")}
           </Button>
           <Button
-            onClick={handleSave}
+            onClick={() => {
+              setSendNotification(false);
+              setConfirmOpen(true);
+            }}
             disabled={isSaving}
             style={{
               backgroundColor: isSaving ? undefined : STAFF_ACCENT_COLOR,
@@ -320,5 +359,99 @@ export function StandEditDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <Dialog
+      open={confirmOpen}
+      onOpenChange={(next) => {
+        if (!isSaving) setConfirmOpen(next);
+      }}
+    >
+      <DialogContent className="sm:max-w-[460px]">
+        <DialogHeader>
+          <DialogTitle>{t("companies.stand.confirmTitle")}</DialogTitle>
+          <DialogDescription>
+            {hasStandChanges && sendNotification
+              ? companyName
+                ? t("companies.stand.confirmNotifyDescriptionCompany", {
+                    company: companyName,
+                  })
+                : t("companies.stand.confirmNotifyDescription")
+              : hasStandChanges
+                ? t("companies.stand.confirmSkipNotifyDescription")
+                : t("companies.stand.confirmNoChangesDescription")}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm space-y-1">
+            <p>
+              <span className="text-muted-foreground">
+                {t("companies.stand.day1")}:{" "}
+              </span>
+              <span className="font-medium text-foreground">
+                {summary("day1")}
+              </span>
+            </p>
+            <p>
+              <span className="text-muted-foreground">
+                {t("companies.stand.day2")}:{" "}
+              </span>
+              <span className="font-medium text-foreground">
+                {summary("day2")}
+              </span>
+            </p>
+          </div>
+
+          <label
+            className={`flex items-center gap-2 text-sm select-none ${
+              hasStandChanges && !isSaving
+                ? "cursor-pointer"
+                : "opacity-60 cursor-not-allowed"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={hasStandChanges && sendNotification}
+              onChange={(e) => setSendNotification(e.target.checked)}
+              disabled={isSaving || !hasStandChanges}
+              className="h-4 w-4 accent-[#DB5ABA]"
+            />
+            <span>{t("companies.stand.sendNotificationCheckbox")}</span>
+          </label>
+        </div>
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setConfirmOpen(false)}
+            disabled={isSaving}
+          >
+            {t("companies.stand.cancel")}
+          </Button>
+          <Button
+            type="button"
+            disabled={isSaving}
+            style={{
+              backgroundColor: isSaving ? undefined : STAFF_ACCENT_COLOR,
+            }}
+            onMouseEnter={(e) => {
+              if (!isSaving) {
+                e.currentTarget.style.backgroundColor = "#C84FA8";
+              }
+            }}
+            onMouseLeave={(e) => {
+              if (!isSaving) {
+                e.currentTarget.style.backgroundColor = STAFF_ACCENT_COLOR;
+              }
+            }}
+            onClick={() => void handleSave()}
+          >
+            {isSaving ? t("common.loading") : t("companies.stand.confirmSave")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
